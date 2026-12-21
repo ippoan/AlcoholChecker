@@ -183,26 +183,41 @@ class WebViewActivity : AppCompatActivity() {
 
     // blePermissionLauncher は許可されると BLE 走査を始めるので使わない
     private val btPairPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
         val address = btPairPendingAddress
         btPairPendingAddress = null
         if (address != null) {
-            if (granted) btPairing.start(address) else emitBtPairResult(BtPairState.NO_PERMISSION)
+            // 要るのは CONNECT だけ。ほかを断られても、ペアリングは続ける
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || hasPermission(Manifest.permission.BLUETOOTH_CONNECT)) {
+                btPairing.start(address)
+            } else {
+                emitBtPairResult(BtPairState.NO_PERMISSION)
+            }
         }
     }
 
+    private fun hasPermission(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
     private fun startBtPairing(address: String) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
-        ) {
-            // 許可の画面が出ている間に呼び直されたら、アドレスだけ差し替える
-            val alreadyAsking = btPairPendingAddress != null
-            btPairPendingAddress = address
-            if (!alreadyAsking) btPairPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
-        } else {
+        val missing = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(Manifest.permission.BLUETOOTH_CONNECT)
+                add(Manifest.permission.BLUETOOTH_ADVERTISE) // PresenceBeacon の広告
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS) // UpdateCheckJob の通知
+            }
+        }.filterNot { hasPermission(it) }
+        if (missing.isEmpty()) {
             btPairing.start(address)
+            return
         }
+        // 許可の画面が出ている間に呼び直されたら、アドレスだけ差し替える
+        val alreadyAsking = btPairPendingAddress != null
+        btPairPendingAddress = address
+        if (!alreadyAsking) btPairPermissionLauncher.launch(missing.toTypedArray())
     }
 
     private fun emitBtPairResult(state: BtPairState) {

@@ -86,7 +86,7 @@ class BtPairing(
         watch(device.address)
         when (device.bondState) {
             BluetoothDevice.BOND_BONDED -> {
-                finish(BtPairState.BONDED)
+                finishBonded(device.address)
                 return
             }
             // 前の呼び出しのペアリングが OS 側で続いている。createBond は打ち直さず結果を待つ
@@ -113,7 +113,7 @@ class BtPairing(
                     intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
                 if (device?.address != address) return
                 when (intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)) {
-                    BluetoothDevice.BOND_BONDED -> finish(BtPairState.BONDED)
+                    BluetoothDevice.BOND_BONDED -> finishBonded(address)
                     BluetoothDevice.BOND_NONE -> finish(BtPairState.FAILED)
                 }
             }
@@ -131,6 +131,12 @@ class BtPairing(
         } catch (e: SecurityException) {
             Log.w(TAG, "cancelDiscovery not permitted: ${e.message}")
         }
+    }
+
+    private fun finishBonded(address: String) {
+        // 以後、この PC がつないできたら PresenceBeacon が応える
+        PresenceStore.registerPc(context, address)
+        finish(BtPairState.BONDED)
     }
 
     private fun finish(state: BtPairState) {
