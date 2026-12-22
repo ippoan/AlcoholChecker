@@ -40,6 +40,7 @@ import com.example.alcoholchecker.ble.BleBridgeServer
 import com.example.alcoholchecker.ble.BleDeviceManager
 import com.example.alcoholchecker.bluetooth.BtPairState
 import com.example.alcoholchecker.bluetooth.BtPairing
+import com.example.alcoholchecker.bluetooth.PhoneTenko
 import com.example.alcoholchecker.databinding.ActivityWebviewBinding
 import com.example.alcoholchecker.net.AppEnvironment
 import com.example.alcoholchecker.net.DeviceToken
@@ -109,6 +110,7 @@ class WebViewActivity : AppCompatActivity() {
         } else {
             Log.w(TAG, "BLE permissions denied")
         }
+        PhoneTenko.ensure(this)
     }
 
     private val cameraPermissionLauncher = registerForActivityResult(
@@ -225,6 +227,55 @@ class WebViewActivity : AppCompatActivity() {
         binding.webView.evaluateJavascript(state.toScript(), null)
     }
 
+    private val phoneTenkoPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ -> startPhoneTenko() }
+
+    /** 「携帯で点呼」の橋を使える画面 (いまの環境の alc-app) を開いているか。UI スレッドから呼ぶ。 */
+    private fun isPhoneTenkoPage(): Boolean =
+        !isDestroyed && AppEnvironment.fromUrl(binding.webView.url) == EnvironmentStore.get(this)
+
+    /** [isPhoneTenkoPage] を橋のスレッドから確かめる。確かめられなければ false。 */
+    private fun isPhoneTenkoPageBlocking(): Boolean {
+        val check = java.util.concurrent.FutureTask { isPhoneTenkoPage() }
+        runOnUiThread(check)
+        return try {
+            check.get(2, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (e: Exception) {
+            Log.w(TAG, "開いている画面を確かめられない (${e.javaClass.simpleName})")
+            false
+        }
+    }
+
+    private fun registerPhoneTenko(tenantId: String?, phoneId: String?, keyBase64: String?) {
+        val error = PhoneTenko.register(this, tenantId, phoneId, keyBase64)
+        if (error != null) {
+            emitPhoneTenkoResult("register", false, error)
+            return
+        }
+        val missing = PhoneTenko.missingPermissions(this)
+        if (missing.isEmpty()) startPhoneTenko() else phoneTenkoPermissionLauncher.launch(missing.toTypedArray())
+    }
+
+    /** 鍵は保存済み。QR は 1 回限りなので、許可を断られても登録は残し、許可された後に始める。 */
+    private fun startPhoneTenko() {
+        PhoneTenko.ensure(this)
+        val problem = PhoneTenko.problem(this)
+        emitPhoneTenkoResult(
+            "register", problem == null,
+            if (problem == null) "この携帯を登録しました" else "登録は済みましたが、まだ使えません。$problem"
+        )
+    }
+
+    private fun emitPhoneTenkoResult(action: String, ok: Boolean, message: String) {
+        Log.i(TAG, "phone-tenko-result: $action ok=$ok")
+        if (isDestroyed) return
+        val detail = org.json.JSONObject().put("action", action).put("ok", ok).put("message", message)
+        binding.webView.evaluateJavascript(
+            "window.dispatchEvent(new CustomEvent('phone-tenko-result', { detail: $detail }))", null
+        )
+    }
+
     private val screenCaptureLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -303,26 +354,31 @@ class WebViewActivity : AppCompatActivity() {
             fetchDeviceSettingsAndAutoStart()
 
             // App Link (device-claim) で起動された場合はそのURLを開く
-            val deepLinkUrl = intent?.data?.toString()
-            if (deepLinkUrl != null && deepLinkUrl.contains("/device-claim")) {
-                applyEnvironmentFromDeepLink(deepLinkUrl)
-                requestPhonePermissionIfNeeded()
-                binding.webView.loadUrl(deepLinkUrl)
-            } else {
+            if (!openDeviceClaim(intent)) {
                 binding.webView.loadUrl("${apiBase()}/")
             }
         }
     }
 
     /**
-     * device-claim App Link の host (alc.ippoan.org / alc-staging.ippoan.org) から
-     * [AppEnvironment] を確定し、変化があれば永続化する。
-     * 以降の全 API 呼び出しは [apiBase] 経由でこの環境を参照する (Refs ippoan/rust-alc-api#480)。
-     * 未知の host (env 判定不能) は何もしない (前回の環境を維持)。
+     * device-claim App Link なら開いて true。開く URL の host を確かめ、
+     * 知っている環境の alc-app でなければ何もせず false。
      */
-    private fun applyEnvironmentFromDeepLink(deepLinkUrl: String) {
-        val host = runCatching { java.net.URI(deepLinkUrl).host }.getOrNull()
-        val env = AppEnvironment.fromHost(host) ?: return
+    private fun openDeviceClaim(intent: Intent?): Boolean {
+        val url = intent?.data?.toString() ?: return false
+        val env = AppEnvironment.fromDeviceClaim(url) ?: return false
+        applyEnvironment(env)
+        requestPhonePermissionIfNeeded()
+        binding.webView.loadUrl(url)
+        return true
+    }
+
+    /**
+     * device-claim App Link の host (alc.ippoan.org / alc-staging.ippoan.org) から決まった
+     * [AppEnvironment] に変化があれば永続化する。
+     * 以降の全 API 呼び出しは [apiBase] 経由でこの環境を参照する (Refs ippoan/rust-alc-api#480)。
+     */
+    private fun applyEnvironment(env: AppEnvironment) {
         if (env != EnvironmentStore.get(this)) {
             EnvironmentStore.set(this, env)
             DeviceToken.clearCache()
@@ -338,7 +394,7 @@ class WebViewActivity : AppCompatActivity() {
                 .remove("device_secret")
                 .apply()
             stopRoomWatcher()
-            fileLog("environment switched to $env (host=$host), cleared stale device creds")
+            fileLog("environment switched to $env, cleared stale device creds")
         }
     }
 
@@ -519,6 +575,7 @@ class WebViewActivity : AppCompatActivity() {
         super.onResume()
         enableNfcForegroundDispatch()
         WatchdogService.sendHeartbeat()
+        PhoneTenko.ensure(this) // 設定で許可されて戻ったときもここで始まる
 
         // プロビジョニング後の初回 onCreate で自動登録が動かなかった場合のリカバリ
         if (!isAutoRegistering && isDeviceOwnerNeedingRegistration()) {
@@ -573,13 +630,7 @@ class WebViewActivity : AppCompatActivity() {
         }
 
         // App Link で既存アクティビティに戻ってきた場合
-        val deepLinkUrl = intent?.data?.toString()
-        if (deepLinkUrl != null && deepLinkUrl.contains("/device-claim")) {
-            applyEnvironmentFromDeepLink(deepLinkUrl)
-            requestPhonePermissionIfNeeded()
-            binding.webView.loadUrl(deepLinkUrl)
-            return
-        }
+        if (openDeviceClaim(intent)) return
 
         if (intent.action == ACTION_NAVIGATE_TENKO) {
             val roomId = intent.getStringExtra(EXTRA_ROOM_ID)
@@ -728,10 +779,12 @@ class WebViewActivity : AppCompatActivity() {
 
     private fun requestBlePermissions() {
         val permissions = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            arrayOf(
-                Manifest.permission.BLUETOOTH_SCAN,
-                Manifest.permission.BLUETOOTH_CONNECT,
-            )
+            buildList {
+                add(Manifest.permission.BLUETOOTH_SCAN)
+                add(Manifest.permission.BLUETOOTH_CONNECT)
+                // 同じ「付近のデバイス」の許可だが、求めないと付かない
+                if (PhoneTenko.isRegistered(this@WebViewActivity)) add(Manifest.permission.BLUETOOTH_ADVERTISE)
+            }.toTypedArray()
         } else {
             arrayOf(
                 Manifest.permission.ACCESS_FINE_LOCATION
@@ -1604,6 +1657,35 @@ class WebViewActivity : AppCompatActivity() {
                 }
             }
         }
+
+        /** 「携帯で点呼」の登録。結果は `phone-tenko-result` で返す (ippoan/alc-app#1237)。鍵を返す口は作らない */
+        @JavascriptInterface
+        fun setPhoneTenkoKey(tenantId: String?, phoneId: String?, keyBase64: String?) {
+            runOnUiThread {
+                if (isPhoneTenkoPage()) registerPhoneTenko(tenantId, phoneId, keyBase64)
+                else emitPhoneTenkoResult("register", false, PhoneTenko.WRONG_PAGE)
+            }
+        }
+
+        /** 本人の削除。サーバーが消してから携帯の鍵を消す。結果は `phone-tenko-result` で返す */
+        @JavascriptInterface
+        fun unregisterPhoneTenko() {
+            runOnUiThread {
+                if (!isPhoneTenkoPage()) {
+                    emitPhoneTenkoResult("unregister", false, PhoneTenko.WRONG_PAGE)
+                    return@runOnUiThread
+                }
+                PhoneTenko.unregister(this@WebViewActivity) { ok, message ->
+                    emitPhoneTenkoResult("unregister", ok, message)
+                }
+            }
+        }
+
+        /** { registered, listening, message } の JSON 文字列 */
+        @JavascriptInterface
+        fun getPhoneTenkoState(): String =
+            if (isPhoneTenkoPageBlocking()) PhoneTenko.getState(this@WebViewActivity)
+            else PhoneTenko.stateJson(false, false, PhoneTenko.WRONG_PAGE)
 
         @JavascriptInterface
         fun isDeviceOwner(): Boolean {

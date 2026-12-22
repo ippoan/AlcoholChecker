@@ -1,6 +1,8 @@
 package com.example.alcoholchecker.net
 
 import android.content.Context
+import java.net.URI
+import java.net.URISyntaxException
 
 /**
  * 端末が接続する環境 (prod / staging)。
@@ -35,6 +37,28 @@ enum class AppEnvironment(
             "alc.ippoan.org" -> PROD
             "alc-staging.ippoan.org" -> STAGING
             else -> null
+        }
+
+        /** alc-app の URL (https・既定のポート) から環境を解決する。ほかの URL は null。 */
+        fun fromUrl(url: String?): AppEnvironment? {
+            val uri = parse(url) ?: return null
+            if (uri.scheme != "https" || uri.userInfo != null || uri.port !in setOf(-1, 443)) return null
+            return fromHost(uri.host)
+        }
+
+        /** 端末登録 (device-claim) の App Link から環境を解決する。ほかの URL は null。 */
+        fun fromDeviceClaim(url: String?): AppEnvironment? {
+            val path = parse(url)?.rawPath ?: return null
+            if (path != DEVICE_CLAIM_PATH && !path.startsWith("$DEVICE_CLAIM_PATH/")) return null
+            return fromUrl(url)
+        }
+
+        private const val DEVICE_CLAIM_PATH = "/device-claim"
+
+        private fun parse(url: String?): URI? = try {
+            url?.let { URI(it) }
+        } catch (e: URISyntaxException) {
+            null
         }
     }
 }
