@@ -222,7 +222,7 @@ jobs:
       # master merge では OTA を発火しない: その他 (prod) 端末への配信は
       # Release Wave / 管理画面の trigger-update に分離 (dev/prod 配信分離)。
       - name: Trigger OTA update for dev devices (PR build)
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
         env:
           TAG: ${{ steps.version.outputs.version }}
         run: |

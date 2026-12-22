@@ -12,6 +12,8 @@
     <!-- 通信を条件にしたジョブ (UpdateCheckJob) に要る -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+    <!-- 「携帯で点呼」の待ち受けを再起動の後に始め直す (PhoneTenkoStarter・PhoneTenkoJob) -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.NFC" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
@@ -30,6 +32,9 @@
 
     <uses-feature
         android:name="android.hardware.nfc"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.nfc.hce"
         android:required="false" />
     <uses-feature
         android:name="android.hardware.usb.host"
@@ -140,6 +145,63 @@
                 <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
             </intent-filter>
         </receiver>
+
+        <!-- 携帯で点呼 (ippoan/alc-app#1237): scan の PendingIntent の宛先 -->
+        <receiver
+            android:name=".bluetooth.PhoneTenkoAnswer"
+            android:exported="false" />
+
+        <!-- exported の理由は PresenceBeacon と同じ。どの action も OS だけが送れる -->
+        <receiver
+            android:name=".bluetooth.PhoneTenkoStarter"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+            <!-- PresenceBeacon (スマホでログイン) を遅らせないよう、後に受ける -->
+            <intent-filter android:priority="-1">
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name=".bluetooth.PhoneTenkoJob"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+
+        <!-- 試験用 (ippoan/alc-app#1250): QR から開く「当ててください」の画面。
+             点呼の画面と task を分け、開いていれば同じ画面を使い回す -->
+        <activity
+            android:name=".nfc.TapRegisterActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.example.alcoholchecker.tapregister"
+            android:theme="@style/Theme.AlcoholChecker.NoActionBar">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="alc.ippoan.org"
+                    android:pathPrefix="/phone-tap-register" />
+            </intent-filter>
+        </activity>
+
+        <!-- 試験用 (ippoan/alc-app#1250): 読み取り機の SELECT AID に短い答えを返す -->
+        <service
+            android:name=".nfc.HceProbeService"
+            android:permission="android.permission.BIND_NFC_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.nfc.cardemulation.host_apdu_service"
+                android:resource="@xml/apduservice" />
+        </service>
 
         <receiver
             android:name=".service.UpdateResultReceiver"
