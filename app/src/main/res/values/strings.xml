@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">アルコールチェッカー</string>
+    <string name="hce_probe_description">読み取り機との通信試験</string>
 </resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 試験用 (ippoan/alc-app#1250)。requireDeviceScreenOn は Android 12 からで、古い OS は無視する -->
+<host-apdu-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/hce_probe_description"
+    android:requireDeviceScreenOn="false"
+    android:requireDeviceUnlock="false">
+    <aid-group
+        android:category="other"
+        android:description="@string/hce_probe_description">
+        <aid-filter android:name="F0414C4348434501" />
+    </aid-group>
+</host-apdu-service>
