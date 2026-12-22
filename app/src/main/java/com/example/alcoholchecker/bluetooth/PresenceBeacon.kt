@@ -1,23 +1,18 @@
 package com.example.alcoholchecker.bluetooth
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothManager
 import android.bluetooth.le.AdvertiseCallback
-import android.bluetooth.le.AdvertiseData
 import android.bluetooth.le.AdvertiseSettings
+import android.bluetooth.le.BluetoothLeAdvertiser
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
-import androidx.core.content.ContextCompat
 import com.example.alcoholchecker.service.UpdateCheckJob
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
@@ -68,7 +63,6 @@ class PresenceBeacon : BroadcastReceiver() {
 
     companion object {
         private const val TAG = "PresenceBeacon"
-        private const val COMPANY_ID = 0xFFFF
         private const val ADVERTISE_MS = 8_000L
         private val main = Handler(Looper.getMainLooper())
 
@@ -93,32 +87,7 @@ class PresenceBeacon : BroadcastReceiver() {
             val startedAt = SystemClock.elapsedRealtime()
             fun since() = SystemClock.elapsedRealtime() - startedAt
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_ADVERTISE) != PackageManager.PERMISSION_GRANTED
-            ) {
-                Log.w(TAG, "広告できない (BLUETOOTH_ADVERTISE の許可が無い)")
-                pending.finish()
-                return
-            }
-            val advertiser = context.getSystemService(BluetoothManager::class.java)
-                ?.adapter?.bluetoothLeAdvertiser
-            if (advertiser == null) {
-                Log.w(TAG, "広告できない (advertiser が無い)")
-                pending.finish()
-                return
-            }
-
-            val settings = AdvertiseSettings.Builder()
-                .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
-                .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
-                .setConnectable(false)
-                .build()
-            val data = AdvertiseData.Builder()
-                .setIncludeDeviceName(false)
-                .setIncludeTxPowerLevel(false)
-                .addManufacturerData(COMPANY_ID, payload(PresenceStore.id(context), pcAddress, screenOn))
-                .build()
-
+            var advertiser: BluetoothLeAdvertiser? = null
             lateinit var stop: Runnable
             val cb = object : AdvertiseCallback() {
                 override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
@@ -136,7 +105,7 @@ class PresenceBeacon : BroadcastReceiver() {
             }
             stop = Runnable {
                 try {
-                    advertiser.stopAdvertising(cb)
+                    advertiser?.stopAdvertising(cb)
                 } catch (e: RuntimeException) { // 途中で Bluetooth がオフになった
                     Log.w(TAG, "stopAdvertising", e)
                 }
@@ -144,10 +113,9 @@ class PresenceBeacon : BroadcastReceiver() {
                 callback = null
                 pending.finish()
             }
-            try {
-                advertiser.startAdvertising(settings, data, cb)
-            } catch (e: RuntimeException) { // 権限なし・Bluetooth がオフ
-                Log.w(TAG, "広告できない", e)
+            val payload = payload(PresenceStore.id(context), pcAddress, screenOn)
+            advertiser = BleAdvertise.start(context, TAG, payload, 0, cb)
+            if (advertiser == null) {
                 pending.finish()
                 return
             }

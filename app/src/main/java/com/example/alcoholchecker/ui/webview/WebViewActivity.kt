@@ -40,6 +40,7 @@ import com.example.alcoholchecker.ble.BleBridgeServer
 import com.example.alcoholchecker.ble.BleDeviceManager
 import com.example.alcoholchecker.bluetooth.BtPairState
 import com.example.alcoholchecker.bluetooth.BtPairing
+import com.example.alcoholchecker.bluetooth.PhoneTenko
 import com.example.alcoholchecker.databinding.ActivityWebviewBinding
 import com.example.alcoholchecker.net.AppEnvironment
 import com.example.alcoholchecker.net.DeviceToken
@@ -109,6 +110,7 @@ class WebViewActivity : AppCompatActivity() {
         } else {
             Log.w(TAG, "BLE permissions denied")
         }
+        PhoneTenko.ensure(this)
     }
 
     private val cameraPermissionLauncher = registerForActivityResult(
@@ -223,6 +225,39 @@ class WebViewActivity : AppCompatActivity() {
     private fun emitBtPairResult(state: BtPairState) {
         Log.i(TAG, "bt-pair-result: ${state.wire}")
         binding.webView.evaluateJavascript(state.toScript(), null)
+    }
+
+    private val phoneTenkoPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ -> startPhoneTenko() }
+
+    private fun registerPhoneTenko(tenantId: String?, phoneId: String?, keyBase64: String?) {
+        val error = PhoneTenko.register(this, tenantId, phoneId, keyBase64)
+        if (error != null) {
+            emitPhoneTenkoResult("register", false, error)
+            return
+        }
+        val missing = PhoneTenko.missingPermissions(this)
+        if (missing.isEmpty()) startPhoneTenko() else phoneTenkoPermissionLauncher.launch(missing.toTypedArray())
+    }
+
+    /** 鍵は保存済み。QR は 1 回限りなので、許可を断られても登録は残し、許可された後に始める。 */
+    private fun startPhoneTenko() {
+        PhoneTenko.ensure(this)
+        val problem = PhoneTenko.problem(this)
+        emitPhoneTenkoResult(
+            "register", problem == null,
+            if (problem == null) "この携帯を登録しました" else "登録は済みましたが、まだ使えません。$problem"
+        )
+    }
+
+    private fun emitPhoneTenkoResult(action: String, ok: Boolean, message: String) {
+        Log.i(TAG, "phone-tenko-result: $action ok=$ok")
+        if (isDestroyed) return
+        val detail = org.json.JSONObject().put("action", action).put("ok", ok).put("message", message)
+        binding.webView.evaluateJavascript(
+            "window.dispatchEvent(new CustomEvent('phone-tenko-result', { detail: $detail }))", null
+        )
     }
 
     private val screenCaptureLauncher = registerForActivityResult(
@@ -519,6 +554,7 @@ class WebViewActivity : AppCompatActivity() {
         super.onResume()
         enableNfcForegroundDispatch()
         WatchdogService.sendHeartbeat()
+        PhoneTenko.ensure(this) // 設定で許可されて戻ったときもここで始まる
 
         // プロビジョニング後の初回 onCreate で自動登録が動かなかった場合のリカバリ
         if (!isAutoRegistering && isDeviceOwnerNeedingRegistration()) {
@@ -728,10 +764,12 @@ class WebViewActivity : AppCompatActivity() {
 
     private fun requestBlePermissions() {
         val permissions = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            arrayOf(
-                Manifest.permission.BLUETOOTH_SCAN,
-                Manifest.permission.BLUETOOTH_CONNECT,
-            )
+            buildList {
+                add(Manifest.permission.BLUETOOTH_SCAN)
+                add(Manifest.permission.BLUETOOTH_CONNECT)
+                // 同じ「付近のデバイス」の許可だが、求めないと付かない
+                if (PhoneTenko.isRegistered(this@WebViewActivity)) add(Manifest.permission.BLUETOOTH_ADVERTISE)
+            }.toTypedArray()
         } else {
             arrayOf(
                 Manifest.permission.ACCESS_FINE_LOCATION
@@ -1604,6 +1642,28 @@ class WebViewActivity : AppCompatActivity() {
                 }
             }
         }
+
+        /** 「携帯で点呼」の登録。結果は `phone-tenko-result` で返す (ippoan/alc-app#1237)。鍵を返す口は作らない */
+        @JavascriptInterface
+        fun setPhoneTenkoKey(tenantId: String?, phoneId: String?, keyBase64: String?) {
+            runOnUiThread {
+                if (!isDestroyed) registerPhoneTenko(tenantId, phoneId, keyBase64)
+            }
+        }
+
+        /** 本人の削除。サーバーが消してから携帯の鍵を消す。結果は `phone-tenko-result` で返す */
+        @JavascriptInterface
+        fun unregisterPhoneTenko() {
+            runOnUiThread {
+                PhoneTenko.unregister(this@WebViewActivity) { ok, message ->
+                    emitPhoneTenkoResult("unregister", ok, message)
+                }
+            }
+        }
+
+        /** { registered, listening, message } の JSON 文字列 */
+        @JavascriptInterface
+        fun getPhoneTenkoState(): String = PhoneTenko.getState(this@WebViewActivity)
 
         @JavascriptInterface
         fun isDeviceOwner(): Boolean {
