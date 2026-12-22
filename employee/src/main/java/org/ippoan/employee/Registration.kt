@@ -1,0 +1,39 @@
+package org.ippoan.employee
+
+import android.content.Context
+import org.ippoan.phonetenko.PhoneTenko
+
+/**
+ * 登録・解除の進み具合。通信の間に画面が作り直されても結果を失わないよう、画面の外に置く。
+ * メインスレッドだけで触る。
+ */
+object Registration {
+    /** 最後の操作の結果など、画面に出す文。 */
+    var notice: String? = null
+
+    /** 登録が済み、これから Bluetooth の許可を求める。 */
+    var askPermissions = false
+
+    /** 出ている画面の描き直し。 */
+    var onChange: (() -> Unit)? = null
+
+    fun register(context: Context, code: String) {
+        notice = null
+        PhoneTenko.register(context, code) { error ->
+            askPermissions = error == null
+            finish(error ?: "登録しました")
+        }
+        onChange?.invoke()
+    }
+
+    fun unregister(context: Context) {
+        notice = null
+        PhoneTenko.unregister(context) { error -> finish(error ?: "この携帯の登録を消しました") }
+        onChange?.invoke()
+    }
+
+    private fun finish(message: String) {
+        notice = message
+        onChange?.invoke()
+    }
+}

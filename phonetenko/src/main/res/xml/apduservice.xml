@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- requireDeviceScreenOn は Android 12 から。11 以下は無視し、画面がついている間 (ロック中も可) だけ答える。
+     AID は PhoneTenkoApdu と同じ値 -->
+<host-apdu-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/phone_tenko_hce_description"
+    android:requireDeviceScreenOn="false"
+    android:requireDeviceUnlock="false">
+    <aid-group
+        android:category="other"
+        android:description="@string/phone_tenko_hce_description">
+        <aid-filter android:name="F0414C4348434502" />
+    </aid-group>
+</host-apdu-service>

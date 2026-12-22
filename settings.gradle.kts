@@ -22,3 +22,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "AlcoholChecker"
 include(":app")
+
+// 社員アプリ (ippoan/alc-app#1250)。AlcoholChecker (:app) からは使わない
+include(":phonetenko")
+include(":employee")

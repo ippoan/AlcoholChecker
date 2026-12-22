@@ -17,6 +17,11 @@ run_number カウンタ共有 (= versionCode 単調増加) で動く。
 
 - `versionName` は patch bump (x.y.Z) を PR に含める (明示指示があるまで major/minor は上げない)
 
+## 社員アプリ (`:employee`・`:phonetenko`)
+
+社員の携帯に MDM で配る別のアプリ (`org.ippoan.employee`)。AlcoholChecker (`app/`) とは互いに依存しない。
+ビルドは `employee.yml` (APK を artifact に置くだけ。配布・OTA はしない)。
+
 ## 関連リポジトリ
 
 - バックエンド: `rust-alc-api` (Axum + PostgreSQL)
