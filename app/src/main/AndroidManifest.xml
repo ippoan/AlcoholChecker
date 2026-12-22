@@ -170,6 +170,26 @@
             android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false" />
 
+        <!-- 試験用 (ippoan/alc-app#1250): QR から開く「当ててください」の画面。
+             点呼の画面と task を分け、開いていれば同じ画面を使い回す -->
+        <activity
+            android:name=".nfc.TapRegisterActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.example.alcoholchecker.tapregister"
+            android:theme="@style/Theme.AlcoholChecker.NoActionBar">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="alc.ippoan.org"
+                    android:pathPrefix="/phone-tap-register" />
+            </intent-filter>
+        </activity>
+
         <!-- 試験用 (ippoan/alc-app#1250): 読み取り機の SELECT AID に短い答えを返す -->
         <service
             android:name=".nfc.HceProbeService"

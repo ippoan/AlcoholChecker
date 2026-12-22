@@ -6,4 +6,8 @@
     <color name="white">#FFFFFF</color>
     <color name="result_ok">#4CAF50</color>
     <color name="result_ng">#F44336</color>
+    <!-- 試験用 (ippoan/alc-app#1250) -->
+    <color name="tap_waiting">#1D4ED8</color>
+    <color name="tap_done">#15803D</color>
+    <color name="tap_failed">#B45309</color>
 </resources>

@@ -2,4 +2,13 @@
 <resources>
     <string name="app_name">アルコールチェッカー</string>
     <string name="hce_probe_description">読み取り機との通信試験</string>
+    <!-- 試験用 (ippoan/alc-app#1250) -->
+    <string name="tap_waiting_title">読み取り機に\n携帯を当ててください</string>
+    <string name="tap_waiting_note">画面の操作は要りません</string>
+    <string name="tap_reading_title">登録しています</string>
+    <string name="tap_reading_note">そのまま当てていてください</string>
+    <string name="tap_failed_title">途中で離れました</string>
+    <string name="tap_failed_note">もう一度、当ててください</string>
+    <string name="tap_done_title">登録できました</string>
+    <string name="tap_done_note">携帯を離してかまいません\n(試験版。本番には登録されません)</string>
 </resources>
