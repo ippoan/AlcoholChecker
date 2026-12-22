@@ -231,6 +231,22 @@ class WebViewActivity : AppCompatActivity() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { _ -> startPhoneTenko() }
 
+    /** 「携帯で点呼」の橋を使える画面 (いまの環境の alc-app) を開いているか。UI スレッドから呼ぶ。 */
+    private fun isPhoneTenkoPage(): Boolean =
+        !isDestroyed && AppEnvironment.fromUrl(binding.webView.url) == EnvironmentStore.get(this)
+
+    /** [isPhoneTenkoPage] を橋のスレッドから確かめる。確かめられなければ false。 */
+    private fun isPhoneTenkoPageBlocking(): Boolean {
+        val check = java.util.concurrent.FutureTask { isPhoneTenkoPage() }
+        runOnUiThread(check)
+        return try {
+            check.get(2, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (e: Exception) {
+            Log.w(TAG, "開いている画面を確かめられない (${e.javaClass.simpleName})")
+            false
+        }
+    }
+
     private fun registerPhoneTenko(tenantId: String?, phoneId: String?, keyBase64: String?) {
         val error = PhoneTenko.register(this, tenantId, phoneId, keyBase64)
         if (error != null) {
@@ -338,26 +354,31 @@ class WebViewActivity : AppCompatActivity() {
             fetchDeviceSettingsAndAutoStart()
 
             // App Link (device-claim) で起動された場合はそのURLを開く
-            val deepLinkUrl = intent?.data?.toString()
-            if (deepLinkUrl != null && deepLinkUrl.contains("/device-claim")) {
-                applyEnvironmentFromDeepLink(deepLinkUrl)
-                requestPhonePermissionIfNeeded()
-                binding.webView.loadUrl(deepLinkUrl)
-            } else {
+            if (!openDeviceClaim(intent)) {
                 binding.webView.loadUrl("${apiBase()}/")
             }
         }
     }
 
     /**
-     * device-claim App Link の host (alc.ippoan.org / alc-staging.ippoan.org) から
-     * [AppEnvironment] を確定し、変化があれば永続化する。
-     * 以降の全 API 呼び出しは [apiBase] 経由でこの環境を参照する (Refs ippoan/rust-alc-api#480)。
-     * 未知の host (env 判定不能) は何もしない (前回の環境を維持)。
+     * device-claim App Link なら開いて true。開く URL の host を確かめ、
+     * 知っている環境の alc-app でなければ何もせず false。
      */
-    private fun applyEnvironmentFromDeepLink(deepLinkUrl: String) {
-        val host = runCatching { java.net.URI(deepLinkUrl).host }.getOrNull()
-        val env = AppEnvironment.fromHost(host) ?: return
+    private fun openDeviceClaim(intent: Intent?): Boolean {
+        val url = intent?.data?.toString() ?: return false
+        val env = AppEnvironment.fromDeviceClaim(url) ?: return false
+        applyEnvironment(env)
+        requestPhonePermissionIfNeeded()
+        binding.webView.loadUrl(url)
+        return true
+    }
+
+    /**
+     * device-claim App Link の host (alc.ippoan.org / alc-staging.ippoan.org) から決まった
+     * [AppEnvironment] に変化があれば永続化する。
+     * 以降の全 API 呼び出しは [apiBase] 経由でこの環境を参照する (Refs ippoan/rust-alc-api#480)。
+     */
+    private fun applyEnvironment(env: AppEnvironment) {
         if (env != EnvironmentStore.get(this)) {
             EnvironmentStore.set(this, env)
             DeviceToken.clearCache()
@@ -373,7 +394,7 @@ class WebViewActivity : AppCompatActivity() {
                 .remove("device_secret")
                 .apply()
             stopRoomWatcher()
-            fileLog("environment switched to $env (host=$host), cleared stale device creds")
+            fileLog("environment switched to $env, cleared stale device creds")
         }
     }
 
@@ -609,13 +630,7 @@ class WebViewActivity : AppCompatActivity() {
         }
 
         // App Link で既存アクティビティに戻ってきた場合
-        val deepLinkUrl = intent?.data?.toString()
-        if (deepLinkUrl != null && deepLinkUrl.contains("/device-claim")) {
-            applyEnvironmentFromDeepLink(deepLinkUrl)
-            requestPhonePermissionIfNeeded()
-            binding.webView.loadUrl(deepLinkUrl)
-            return
-        }
+        if (openDeviceClaim(intent)) return
 
         if (intent.action == ACTION_NAVIGATE_TENKO) {
             val roomId = intent.getStringExtra(EXTRA_ROOM_ID)
@@ -1647,7 +1662,8 @@ class WebViewActivity : AppCompatActivity() {
         @JavascriptInterface
         fun setPhoneTenkoKey(tenantId: String?, phoneId: String?, keyBase64: String?) {
             runOnUiThread {
-                if (!isDestroyed) registerPhoneTenko(tenantId, phoneId, keyBase64)
+                if (isPhoneTenkoPage()) registerPhoneTenko(tenantId, phoneId, keyBase64)
+                else emitPhoneTenkoResult("register", false, PhoneTenko.WRONG_PAGE)
             }
         }
 
@@ -1655,6 +1671,10 @@ class WebViewActivity : AppCompatActivity() {
         @JavascriptInterface
         fun unregisterPhoneTenko() {
             runOnUiThread {
+                if (!isPhoneTenkoPage()) {
+                    emitPhoneTenkoResult("unregister", false, PhoneTenko.WRONG_PAGE)
+                    return@runOnUiThread
+                }
                 PhoneTenko.unregister(this@WebViewActivity) { ok, message ->
                     emitPhoneTenkoResult("unregister", ok, message)
                 }
@@ -1663,7 +1683,9 @@ class WebViewActivity : AppCompatActivity() {
 
         /** { registered, listening, message } の JSON 文字列 */
         @JavascriptInterface
-        fun getPhoneTenkoState(): String = PhoneTenko.getState(this@WebViewActivity)
+        fun getPhoneTenkoState(): String =
+            if (isPhoneTenkoPageBlocking()) PhoneTenko.getState(this@WebViewActivity)
+            else PhoneTenko.stateJson(false, false, PhoneTenko.WRONG_PAGE)
 
         @JavascriptInterface
         fun isDeviceOwner(): Boolean {

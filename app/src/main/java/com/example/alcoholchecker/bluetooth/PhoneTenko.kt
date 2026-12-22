@@ -61,6 +61,7 @@ object PhoneTenko {
     private const val RESTART_INTERVAL_MS = 10_000L
     private const val NOT_STARTED = -1
 
+    const val WRONG_PAGE = "この画面では「携帯で点呼」を使えません"
     private const val NO_KIOSK = "この端末では「携帯で点呼」を使えません"
     private const val OLD_ANDROID = "「携帯で点呼」には Android 12 以上が必要です"
     private val UUID_FORMAT = Regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
@@ -112,12 +113,14 @@ object PhoneTenko {
     fun getState(context: Context): String {
         val registered = isRegistered(context)
         val message = unavailable(context) ?: if (registered) problem(context) else null
-        return JSONObject()
-            .put("registered", registered)
-            .put("listening", registered && message == null)
-            .put("message", message ?: JSONObject.NULL)
-            .toString()
+        return stateJson(registered, registered && message == null, message)
     }
+
+    fun stateJson(registered: Boolean, listening: Boolean, message: String?): String = JSONObject()
+        .put("registered", registered)
+        .put("listening", listening)
+        .put("message", message ?: JSONObject.NULL)
+        .toString()
 
     /** 鍵を取り込む。だめならその理由を返す。待ち受けは、許可をもらってから [ensure] で始める。 */
     fun register(context: Context, tenantId: String?, phoneId: String?, keyBase64: String?): String? {
