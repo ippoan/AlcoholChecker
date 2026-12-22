@@ -30,7 +30,13 @@ class OtaUpdateService : Service() {
         private const val DEFAULT_APK_URL =
             "https://github.com/ippoan/AlcoholChecker/releases/latest/download/app-release.apk"
         const val PREFS_NAME = "device_settings"
+
+        /** true なら、インストールの案内を別の通知で残す (NOTIFICATION_ID はサービスの終了で消える) */
+        const val EXTRA_KEEP_INSTALL_NOTIFICATION = "keep_install_notification"
+        private const val INSTALL_NOTIFICATION_ID = 9004
     }
+
+    private var installNotificationId = NOTIFICATION_ID
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -47,6 +53,10 @@ class OtaUpdateService : Service() {
             .setOngoing(true)
             .build()
         startForeground(NOTIFICATION_ID, notification)
+
+        installNotificationId =
+            if (intent?.getBooleanExtra(EXTRA_KEEP_INSTALL_NOTIFICATION, false) == true) INSTALL_NOTIFICATION_ID
+            else NOTIFICATION_ID
 
         val downloadUrl = intent?.getStringExtra("download_url") ?: DEFAULT_APK_URL
         val targetVersionCode = intent?.getIntExtra("version_code", 0) ?: 0
@@ -222,7 +232,7 @@ class OtaUpdateService : Service() {
             .setOngoing(false)
             .build()
         val nm = getSystemService(NotificationManager::class.java)
-        nm.notify(NOTIFICATION_ID, notification)
+        nm.notify(installNotificationId, notification)
 
         // 直接インストーラーも起動
         try {

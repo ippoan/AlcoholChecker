@@ -38,6 +38,8 @@ import androidx.lifecycle.lifecycleScope
 import java.security.MessageDigest
 import com.example.alcoholchecker.ble.BleBridgeServer
 import com.example.alcoholchecker.ble.BleDeviceManager
+import com.example.alcoholchecker.bluetooth.BtPairState
+import com.example.alcoholchecker.bluetooth.BtPairing
 import com.example.alcoholchecker.databinding.ActivityWebviewBinding
 import com.example.alcoholchecker.net.AppEnvironment
 import com.example.alcoholchecker.net.DeviceToken
@@ -174,6 +176,53 @@ class WebViewActivity : AppCompatActivity() {
             "window.dispatchEvent(new CustomEvent('qr-scanned', { detail: { value: '$escaped' } }))",
             null
         )
+    }
+
+    private val btPairing by lazy { BtPairing(this, ::emitBtPairResult) }
+    private var btPairPendingAddress: String? = null
+
+    // blePermissionLauncher は許可されると BLE 走査を始めるので使わない
+    private val btPairPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        val address = btPairPendingAddress
+        btPairPendingAddress = null
+        if (address != null) {
+            // 要るのは CONNECT だけ。ほかを断られても、ペアリングは続ける
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || hasPermission(Manifest.permission.BLUETOOTH_CONNECT)) {
+                btPairing.start(address)
+            } else {
+                emitBtPairResult(BtPairState.NO_PERMISSION)
+            }
+        }
+    }
+
+    private fun hasPermission(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun startBtPairing(address: String) {
+        val missing = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(Manifest.permission.BLUETOOTH_CONNECT)
+                add(Manifest.permission.BLUETOOTH_ADVERTISE) // PresenceBeacon の広告
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS) // UpdateCheckJob の通知
+            }
+        }.filterNot { hasPermission(it) }
+        if (missing.isEmpty()) {
+            btPairing.start(address)
+            return
+        }
+        // 許可の画面が出ている間に呼び直されたら、アドレスだけ差し替える
+        val alreadyAsking = btPairPendingAddress != null
+        btPairPendingAddress = address
+        if (!alreadyAsking) btPairPermissionLauncher.launch(missing.toTypedArray())
+    }
+
+    private fun emitBtPairResult(state: BtPairState) {
+        Log.i(TAG, "bt-pair-result: ${state.wire}")
+        binding.webView.evaluateJavascript(state.toScript(), null)
     }
 
     private val screenCaptureLauncher = registerForActivityResult(
@@ -486,6 +535,7 @@ class WebViewActivity : AppCompatActivity() {
     override fun onDestroy() {
         if (activeInstance === this) activeInstance = null
         super.onDestroy()
+        btPairing.cancel()
         bleDeviceManager?.destroy()
         usbSerialManager?.destroy()
         try {
@@ -1536,6 +1586,21 @@ class WebViewActivity : AppCompatActivity() {
                     phonePermissionForQrLauncher.launch(phonePerm)
                 } else {
                     launchQrScanner()
+                }
+            }
+        }
+
+        /** QR で読んだ PC とペアリングする。結果は `bt-pair-result` で返す (ippoan/alc-app#1228) */
+        @JavascriptInterface
+        fun pairBluetooth(address: String?) {
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                btPairing.cancel()
+                val normalized = BtPairing.normalizeAddress(address)
+                if (normalized == null) {
+                    emitBtPairResult(BtPairState.FAILED)
+                } else {
+                    startBtPairing(normalized)
                 }
             }
         }
