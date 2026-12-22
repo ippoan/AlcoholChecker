@@ -42,17 +42,18 @@ class PresenceBeacon : BroadcastReceiver() {
         if (!PresenceStore.isRegisteredPc(context, address) || !isBonded(device)) return
 
         val power = context.getSystemService(PowerManager::class.java)
+        val screenOn = power.isInteractive
         Log.i(
             TAG,
             "受信 ${SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date())}" +
                 " peer=..${address.takeLast(2)}" +
-                " screen=${if (power.isInteractive) "on" else "off"}" +
+                " screen=${if (screenOn) "on" else "off"}" +
                 " idle=${power.isDeviceIdleMode}"
         )
         if (callback != null) {
             Log.i(TAG, "無視 (広告中)")
         } else {
-            advertise(context.applicationContext, address, goAsync())
+            advertise(context.applicationContext, address, screenOn, goAsync())
         }
         UpdateCheckJob.scheduleIfDue(context)
     }
@@ -74,15 +75,21 @@ class PresenceBeacon : BroadcastReceiver() {
         /** 広告中なら非 null。 */
         private var callback: AdvertiseCallback? = null
 
-        /** "ALCP" + 携帯の ID 8 + SHA-256(PC のアドレス) の先頭 8 */
-        private fun payload(id: ByteArray, pcAddress: String): ByteArray =
+        /** "ALCP" + 携帯の ID 8 + SHA-256(PC のアドレス) の先頭 8 + 状態 1 (bit0 = 画面がついている) */
+        private fun payload(id: ByteArray, pcAddress: String, screenOn: Boolean): ByteArray =
             "ALCP".toByteArray(Charsets.US_ASCII) + id +
                 MessageDigest.getInstance("SHA-256")
                     .digest(pcAddress.toByteArray(Charsets.US_ASCII))
-                    .copyOf(8)
+                    .copyOf(8) +
+                (if (screenOn) 1 else 0).toByte()
 
         @SuppressLint("MissingPermission")
-        private fun advertise(context: Context, pcAddress: String, pending: PendingResult) {
+        private fun advertise(
+            context: Context,
+            pcAddress: String,
+            screenOn: Boolean,
+            pending: PendingResult
+        ) {
             val startedAt = SystemClock.elapsedRealtime()
             fun since() = SystemClock.elapsedRealtime() - startedAt
 
@@ -109,7 +116,7 @@ class PresenceBeacon : BroadcastReceiver() {
             val data = AdvertiseData.Builder()
                 .setIncludeDeviceName(false)
                 .setIncludeTxPowerLevel(false)
-                .addManufacturerData(COMPANY_ID, payload(PresenceStore.id(context), pcAddress))
+                .addManufacturerData(COMPANY_ID, payload(PresenceStore.id(context), pcAddress, screenOn))
                 .build()
 
             lateinit var stop: Runnable
