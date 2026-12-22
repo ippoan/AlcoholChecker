@@ -41,6 +41,7 @@ import com.example.alcoholchecker.ble.BleDeviceManager
 import com.example.alcoholchecker.bluetooth.BtPairState
 import com.example.alcoholchecker.bluetooth.BtPairing
 import com.example.alcoholchecker.bluetooth.PhoneTenko
+import com.example.alcoholchecker.bluetooth.PhoneTenkoTouch
 import com.example.alcoholchecker.databinding.ActivityWebviewBinding
 import com.example.alcoholchecker.net.AppEnvironment
 import com.example.alcoholchecker.net.DeviceToken
@@ -643,6 +644,10 @@ class WebViewActivity : AppCompatActivity() {
             NfcAdapter.ACTION_TAG_DISCOVERED == intent.action ||
             NfcAdapter.ACTION_NDEF_DISCOVERED == intent.action
         ) {
+            if (PhoneTenkoTouch.isChip(intent)) {
+                PhoneTenkoTouch.start(this)
+                return
+            }
             @Suppress("DEPRECATION")
             val tag = intent.getParcelableExtra<Tag>(NfcAdapter.EXTRA_TAG) ?: return
             handleNfcTag(tag)

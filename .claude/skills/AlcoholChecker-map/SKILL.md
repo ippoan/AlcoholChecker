@@ -83,6 +83,7 @@ Android 10+ の QR プロビジョニングでは、DeviceAdminReceiver に加�
 | `IncomingCallActivity.kt` | 着信 UI (フルスクリーン、ロック画面対応) |
 | `MyFirebaseMessagingService.kt` | FCM 着信通知 + OTA アップデート |
 | `bluetooth/PhoneTenko.kt` | 携帯で点呼 (ippoan/alc-app#1237) の待ち受け・答え・始め直し・本人の削除。登録は `PhoneTenkoStore.kt` (鍵は Keystore、番号は noBackupFilesDir)、電波と署名の形は `PhoneTenkoProtocol.kt` |
+| `bluetooth/PhoneTenkoTouch.kt` | 携帯で点呼の試験版。机の NFC チップに触れたら短い scan で呼びを聞いてすぐ答える。見分け・二重に答えない判定・scan の間引きは `PhoneTenkoRules.kt` (単体テストあり) |
 | `bluetooth/PresenceBeacon.kt` | スマホでログイン (ippoan/alc-app#1228) の近さの電波。広告を始める所は `BleAdvertise.kt` で PhoneTenko と共通 |
 | `device_admin.xml` | Device Admin ポリシー (force-lock) |
 

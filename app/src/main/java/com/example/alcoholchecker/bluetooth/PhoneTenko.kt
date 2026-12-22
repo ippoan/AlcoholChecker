@@ -60,6 +60,7 @@ object PhoneTenko {
     /** 始め直しは OS が 30 秒に数回までに制限している。 */
     private const val RESTART_INTERVAL_MS = 10_000L
     private const val NOT_STARTED = -1
+    private const val STALE_MS = 3_000L
 
     const val WRONG_PAGE = "この画面では「携帯で点呼」を使えません"
     private const val NO_KIOSK = "この端末では「携帯で点呼」を使えません"
@@ -97,14 +98,24 @@ object PhoneTenko {
     }
 
     /** 登録済みの携帯が、いま待ち受けていない理由。待ち受けていれば null。 */
-    fun problem(context: Context): String? {
+    fun problem(context: Context): String? = blocker(context)
+        ?: if (scanResult != 0) "待ち受けを始められませんでした。アプリを開き直してください" else null
+
+    /** チップに触れても答えられない理由。すぐ消える文で出すので、許可の案内は短くする。 */
+    internal fun touchProblem(context: Context): String? = unavailable(context) ?: when {
+        PhoneTenkoStore.load(context) == null -> "この携帯は登録されていません"
+        missingPermissions(context).isNotEmpty() -> "Bluetooth の許可がありません。アプリを開いて許可してください"
+        else -> blocker(context)
+    }
+
+    /** 携帯の設定や機種のせいで、待ち受けも答えもできない理由。 */
+    private fun blocker(context: Context): String? {
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
         return when {
             missingPermissions(context).isNotEmpty() ->
                 "Bluetooth を使う許可がありません。スマホの設定で、このアプリに「付近のデバイス」を許可してください"
             adapter?.isEnabled != true -> "スマホの Bluetooth をオンにしてください"
             !adapter.isMultipleAdvertisementSupported -> "この機種では「携帯で点呼」を使えません"
-            scanResult != 0 -> "待ち受けを始められませんでした。アプリを開き直してください"
             else -> null
         }
     }
@@ -183,17 +194,33 @@ object PhoneTenko {
     private fun scanner(c: Context): BluetoothLeScanner? =
         c.getSystemService(BluetoothManager::class.java)?.adapter?.bluetoothLeScanner
 
-    @SuppressLint("MissingPermission")
-    private fun startScan(c: Context): Int {
-        if (missingPermissions(c).isNotEmpty()) return NOT_STARTED
-        val scanner = scanner(c) ?: return NOT_STARTED
+    /** 点呼端末の呼びだけを通す filter。 */
+    internal fun callFilter(): ScanFilter {
         val magic = PhoneTenkoProtocol.CALL_MAGIC
         val anyValue = ByteArray(PhoneTenkoProtocol.VALUE_LENGTH)
-        val filter = ScanFilter.Builder()
+        return ScanFilter.Builder()
             .setManufacturerData(
                 BleAdvertise.COMPANY_ID, magic + anyValue, ByteArray(magic.size) { 0xFF.toByte() } + anyValue
             )
             .build()
+    }
+
+    /**
+     * 聞いた呼びの値。呼びでなければ null。配信は溜まることがあるので、端末が止めた後まで
+     * 答え続けないよう、古いものも null にする。
+     */
+    internal fun heardValue(result: ScanResult): ByteArray? {
+        val value = PhoneTenkoProtocol.parseCall(
+            result.scanRecord?.getManufacturerSpecificData(BleAdvertise.COMPANY_ID)
+        )
+        val age = SystemClock.elapsedRealtime() - result.timestampNanos / 1_000_000
+        return if (age > STALE_MS) null else value
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startScan(c: Context): Int {
+        if (missingPermissions(c).isNotEmpty()) return NOT_STARTED
+        val scanner = scanner(c) ?: return NOT_STARTED
         // 実機の画面オフで、気付く間隔の中央値 10.7 秒・最大 32 秒だった設定。変えるときは測り直す
         val settings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
@@ -201,7 +228,8 @@ object PhoneTenko {
             .build()
         return try {
             scanner.stopScan(pendingIntent(c)) // 前の待ち受けが OS 側に残っていれば外す
-            scanner.startScan(listOf(filter), settings, pendingIntent(c))
+            BleScanBudget.shared.record(SystemClock.elapsedRealtime())
+            scanner.startScan(listOf(callFilter()), settings, pendingIntent(c))
         } catch (e: RuntimeException) { // 権限なし・Bluetooth がオフ
             Log.w(TAG, "待ち受けを始められない (${e.javaClass.simpleName})")
             NOT_STARTED
@@ -330,83 +358,89 @@ class PhoneTenkoAnswer : BroadcastReceiver() {
         val latest = intent
             .getParcelableArrayListExtra<ScanResult>(BluetoothLeScanner.EXTRA_LIST_SCAN_RESULT)
             ?.maxByOrNull { it.timestampNanos } ?: return
-        val value = PhoneTenkoProtocol.parseCall(
-            latest.scanRecord?.getManufacturerSpecificData(BleAdvertise.COMPANY_ID)
-        ) ?: return
-        val now = SystemClock.elapsedRealtime()
-        // 配信は溜まることがある。端末が止めた後まで答え続けないよう、古いものは捨てる
-        if (now - latest.timestampNanos / 1_000_000 > STALE_MS) return
-        if (endAt - now > EXTEND_MS) return // 答えている途中で、まだ十分残っている
+        val value = PhoneTenko.heardValue(latest) ?: return
+        if (!PhoneTenkoRules.answersCall(SystemClock.elapsedRealtime(), last)) return
         if (!PhoneTenko.isRegistered(c)) return
         val registration = PhoneTenkoStore.load(c) ?: return
-        answer(c, registration, value, goAsync())
-    }
-
-    private fun answer(
-        c: Context,
-        registration: PhoneTenkoRegistration,
-        value: ByteArray,
-        pending: PendingResult
-    ) {
-        var finished = false
-        fun finish() {
-            if (!finished) pending.finish()
-            finished = true
-        }
-
-        val screenOn = c.getSystemService(PowerManager::class.java).isInteractive
-        val battery = c.getSystemService(BatteryManager::class.java)
-            .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-        val payload = try {
-            PhoneTenkoProtocol.answer(
-                value,
-                PhoneTenkoProtocol.status(screenOn, battery),
-                ByteArray(PhoneTenkoProtocol.NONCE_LENGTH).also { SecureRandom().nextBytes(it) },
-                registration::hmac
-            )
-        } catch (e: Exception) { // Keystore の失敗
-            Log.w(TAG, "署名できない (${e.javaClass.simpleName})")
-            finish()
-            return
-        }
-
-        val cb = object : AdvertiseCallback() {
-            override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
-                Log.i(TAG, "答え開始 screen=${if (screenOn) "on" else "off"}")
-                finish()
-            }
-
-            override fun onStartFailure(errorCode: Int) {
-                Log.w(TAG, "答え失敗 error=$errorCode")
-                if (callback === this) endAt = 0
-                finish()
-            }
-        }
-        stop() // 残り少ない前の答え
-        // 止めるのは OS。この後プロセスが凍っても 8 秒で終わる
-        advertiser = BleAdvertise.start(c, TAG, payload, ANSWER_MS, cb)
-        if (advertiser == null) {
-            finish()
-            return
-        }
-        callback = cb
-        endAt = SystemClock.elapsedRealtime() + ANSWER_MS
-        // 広告が始まるまでは寝かせない。終わりまでは待たない (次の配信が詰まるため)
-        main.postDelayed({ finish() }, START_WAIT_MS)
+        val pending = goAsync()
+        answer(c, registration, value) { pending.finish() }
     }
 
     companion object {
         private const val TAG = "PhoneTenkoAnswer"
         private const val ANSWER_MS = 8_000
-
-        /** 残りがこれを切ってから気付いたら、もう 8 秒出し直す。 */
-        private const val EXTEND_MS = 2_000L
-        private const val STALE_MS = 3_000L
         private const val START_WAIT_MS = 1_500L
         private val main = Handler(Looper.getMainLooper())
         private var advertiser: BluetoothLeAdvertiser? = null
         private var callback: AdvertiseCallback? = null
-        private var endAt = 0L
+        private var last: PhoneTenkoRules.Answer? = null
+
+        /** チップに触れて聞いた呼びに、すぐ答える。[onDone] は 1 回だけ呼ぶ。 */
+        internal fun answerTouch(c: Context, value: ByteArray, touchedAt: Long, onDone: (started: Boolean) -> Unit) {
+            val registration = if (PhoneTenko.isRegistered(c)) PhoneTenkoStore.load(c) else null
+            when {
+                registration == null -> onDone(false)
+                PhoneTenkoRules.answersTouch(SystemClock.elapsedRealtime(), touchedAt, value, last) ->
+                    answer(c, registration, value, onDone)
+                else -> onDone(true) // 触れた後に、待ち受けの方が答えた
+            }
+        }
+
+        /** 8 秒答える。前の答えが残っていれば止めて出し直す。[onDone] は 1 回だけ呼ぶ。 */
+        private fun answer(
+            c: Context,
+            registration: PhoneTenkoRegistration,
+            value: ByteArray,
+            onDone: (started: Boolean) -> Unit
+        ) {
+            var finished = false
+            fun finish(started: Boolean) {
+                if (finished) return
+                finished = true
+                onDone(started)
+            }
+
+            val screenOn = c.getSystemService(PowerManager::class.java).isInteractive
+            val battery = c.getSystemService(BatteryManager::class.java)
+                .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            val payload = try {
+                PhoneTenkoProtocol.answer(
+                    value,
+                    PhoneTenkoProtocol.status(screenOn, battery),
+                    ByteArray(PhoneTenkoProtocol.NONCE_LENGTH).also { SecureRandom().nextBytes(it) },
+                    registration::hmac
+                )
+            } catch (e: Exception) { // Keystore の失敗
+                Log.w(TAG, "署名できない (${e.javaClass.simpleName})")
+                finish(false)
+                return
+            }
+
+            val cb = object : AdvertiseCallback() {
+                override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
+                    Log.i(TAG, "答え開始 screen=${if (screenOn) "on" else "off"}")
+                    finish(true)
+                }
+
+                override fun onStartFailure(errorCode: Int) {
+                    Log.w(TAG, "答え失敗 error=$errorCode")
+                    if (callback === this) last = null
+                    finish(false)
+                }
+            }
+            stop() // 残っている前の答え
+            // 止めるのは OS。この後プロセスが凍っても 8 秒で終わる
+            advertiser = BleAdvertise.start(c, TAG, payload, ANSWER_MS, cb)
+            if (advertiser == null) {
+                finish(false)
+                return
+            }
+            callback = cb
+            val now = SystemClock.elapsedRealtime()
+            last = PhoneTenkoRules.Answer(value, now, now + ANSWER_MS)
+            // 広告が始まるまでは寝かせない。終わりまでは待たない (次の配信が詰まるため)
+            main.postDelayed({ finish(false) }, START_WAIT_MS)
+        }
 
         /** 出している答えを止める。 */
         @SuppressLint("MissingPermission")
@@ -418,7 +452,7 @@ class PhoneTenkoAnswer : BroadcastReceiver() {
             }
             advertiser = null
             callback = null
-            endAt = 0
+            last = null
         }
     }
 }

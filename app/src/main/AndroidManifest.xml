@@ -148,6 +148,21 @@
             android:name=".bluetooth.PhoneTenkoAnswer"
             android:exported="false" />
 
+        <!-- 携帯で点呼の試験版: 机のチップに触れると OS が起こす透明の画面。タスクはアプリの画面と分ける -->
+        <activity
+            android:name=".bluetooth.PhoneTenkoTouchActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.nfc.action.NDEF_DISCOVERED" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/vnd.ippoan.phone-tenko" />
+            </intent-filter>
+        </activity>
+
         <!-- exported の理由は PresenceBeacon と同じ。どの action も OS だけが送れる -->
         <receiver
             android:name=".bluetooth.PhoneTenkoStarter"

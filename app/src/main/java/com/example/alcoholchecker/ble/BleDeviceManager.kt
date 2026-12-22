@@ -15,6 +15,7 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.util.Log
+import com.example.alcoholchecker.bluetooth.BleScanBudget
 import org.json.JSONObject
 import java.util.UUID
 import kotlin.math.pow
@@ -149,6 +150,7 @@ class BleDeviceManager(private val context: Context) {
             .build()
 
         // Unfiltered scan to also detect devices by name (Nipro devices may not advertise standard UUIDs)
+        BleScanBudget.shared.record(android.os.SystemClock.elapsedRealtime())
         scanner?.startScan(null, settings, scanCallback)
         isScanning = true
         emitJson("status", "message" to "BLE scan started")

@@ -9,6 +9,7 @@ import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import com.example.alcoholchecker.bluetooth.PhoneTenkoTouch
 import com.example.alcoholchecker.databinding.ActivityIcCardReadBinding
 import com.example.alcoholchecker.nfc.CardType
 import com.example.alcoholchecker.nfc.IcCardData
@@ -66,6 +67,10 @@ class IcCardReadActivity : AppCompatActivity() {
             NfcAdapter.ACTION_TAG_DISCOVERED == intent.action ||
             NfcAdapter.ACTION_NDEF_DISCOVERED == intent.action
         ) {
+            if (PhoneTenkoTouch.isChip(intent)) {
+                PhoneTenkoTouch.start(this)
+                return
+            }
             @Suppress("DEPRECATION")
             val tag = intent.getParcelableExtra<Tag>(NfcAdapter.EXTRA_TAG) ?: return
             handleTag(tag)
