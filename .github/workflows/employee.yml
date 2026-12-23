@@ -13,9 +13,7 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: employee-${{ github.ref }}
-  cancel-in-progress: true
+# concurrency で古い回を取り消さない: 取り消しが CI の見張りに「失敗」として届く。1 回 2 分弱なので並んで走ってよい
 
 jobs:
   build:
