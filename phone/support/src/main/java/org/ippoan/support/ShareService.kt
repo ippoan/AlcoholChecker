@@ -126,6 +126,7 @@ class ShareService : Service(), ShareSession.Listener {
         if (canControl) {
             buttons.put(button("back", "戻る", "nav")).put(button("home", "ホーム", "nav"))
                 .put(button("recents", "履歴", "nav")).put(button("notifications", "通知", "nav"))
+                .put(button("look_left", "← 左を見る", "nav")).put(button("look_right", "右を見る →", "nav"))
                 .put(button("camera", "カメラを開く", "camera"))
         }
         buttons.put(button("end", "共有を終わる", "end"))

@@ -34,6 +34,9 @@ class RemoteInputService : AccessibilityService() {
         /** ホイール 1 回で送る、画面の高さに対する割合 */
         private const val WHEEL_DISTANCE = 0.2f
         private const val QUEUE_MAX = 5
+        /** 横に送るときの指の両端 (画面の幅に対する割合)。端に寄せると OS の「戻る」になる */
+        private const val SIDE_NEAR = 0.2f
+        private const val SIDE_FAR = 0.8f
     }
 
     /** 置いている指の道筋。離したときに、置いていた時間でなぞり直す */
@@ -72,6 +75,8 @@ class RemoteInputService : AccessibilityService() {
                 "recents" -> performGlobalAction(GLOBAL_ACTION_RECENTS)
                 "notifications" -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
                 "camera" -> openCamera()
+                "look_left" -> swipeSideways(SIDE_NEAR, SIDE_FAR)
+                "look_right" -> swipeSideways(SIDE_FAR, SIDE_NEAR)
             }
         }
     }
@@ -116,6 +121,15 @@ class RemoteInputService : AccessibilityService() {
         play(Path().apply {
             moveTo(c.x * (size.x - 1), from * (size.y - 1))
             lineTo(c.x * (size.x - 1), to * (size.y - 1))
+        }, WHEEL_MS)
+    }
+
+    /** 画面の真ん中の高さで、横になぞる (ホームのページ・横に並ぶ一覧を送る) */
+    private fun swipeSideways(from: Float, to: Float) {
+        val size = screen()
+        play(Path().apply {
+            moveTo(from * (size.x - 1), size.y / 2f)
+            lineTo(to * (size.x - 1), size.y / 2f)
         }, WHEEL_MS)
     }
 
