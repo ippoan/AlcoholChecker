@@ -1,5 +1,6 @@
 package org.ippoan.employee
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.bluetooth.BluetoothAdapter
@@ -25,6 +26,7 @@ import org.ippoan.employee.databinding.ActivityMainBinding
 import org.ippoan.phonetenko.PhoneTenko
 import org.ippoan.phonetenko.PhoneTenkoProblem
 import org.ippoan.support.SupportActivity
+import kotlin.concurrent.thread
 
 /** 社員証の画面 1 つだけ。点呼はこの画面を開かずに、携帯をかざすか置くだけでできる。 */
 class MainActivity : Activity() {
@@ -192,9 +194,55 @@ class MainActivity : Activity() {
             )
         }
 
+        renderCallerName()
+
         if (Registration.askPermissions) {
             Registration.askPermissions = false
             askPermissions(PERMISSION_AFTER_REGISTER)
+        }
+    }
+
+    /** 着信のときに社員の名前を出す設定。まだなら許可の窓を、選んだ後は変える所 (やめるとき) を開く */
+    private fun renderCallerName() {
+        val available = CallerNameService.isAvailable(this)
+        binding.caller.show(available)
+        binding.callerFix.show(available)
+        if (!available) return
+        val chosen = CallerNameService.isChosen(this)
+        val notifies = CallerNameService.canNotify(this)
+        binding.caller.setText(
+            when {
+                !chosen -> R.string.caller_off
+                !notifies -> R.string.caller_no_notification
+                else -> R.string.caller_on
+            }
+        )
+        binding.callerFix.setText(if (chosen && notifies) R.string.caller_change else R.string.caller_use)
+        binding.callerFix.setOnClickListener {
+            when {
+                !chosen -> askCallerName()
+                !notifies -> openSettings(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                )
+                else -> openSettings(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+            }
+        }
+    }
+
+    private fun askCallerName() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startActivityForResult(CallerNameService.askIntent(this), REQUEST_CALLER)
+        }
+    }
+
+    /** 名前は通知で出すので、選んでもらった後に通知の許可も求める。名前と番号の控えも、このとき作っておく */
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_CALLER || resultCode != RESULT_OK) return
+        thread { runCatching { Contacts.sync(applicationContext) } }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !CallerNameService.canNotify(this)) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), PERMISSION_NOTIFICATION)
         }
     }
 
@@ -213,5 +261,7 @@ class MainActivity : Activity() {
         const val TAG = "MainActivity"
         const val PERMISSION_AFTER_REGISTER = 0
         const val PERMISSION_BUTTON = 1
+        const val PERMISSION_NOTIFICATION = 2
+        const val REQUEST_CALLER = 1
     }
 }

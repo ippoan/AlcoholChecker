@@ -1,12 +1,9 @@
 package org.ippoan.employee
 
-import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
@@ -62,26 +59,7 @@ class ContactsActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) = render()
         })
-        binding.callerName.setOnClickListener { askCallerName() }
         load()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        binding.callerName.visibility = if (CallerNameService.canAsk(this)) View.VISIBLE else View.GONE
-    }
-
-    /** 着信のときに名前を出すアプリに選んでもらう。名前は通知で出すので、通知の許可も続けて求める */
-    private fun askCallerName() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) startActivityForResult(CallerNameService.askIntent(this), 0)
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode == RESULT_OK && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
     }
 
     /**

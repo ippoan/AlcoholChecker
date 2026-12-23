@@ -67,9 +67,21 @@ class CallerNameService : CallScreeningService() {
             return if (number.trimStart().startsWith("+81")) "0" + digits.drop(2).removePrefix("0") else digits
         }
 
+        /** この携帯で使えるか (Android 10 から。電話の無い機種では使えない) */
+        fun isAvailable(context: Context): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            roles(context).isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)
+
+        /** 本人が「発信者情報のアプリ」に選んでいるか */
+        fun isChosen(context: Context): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            roles(context).isRoleHeld(RoleManager.ROLE_CALL_SCREENING)
+
         /** 使えて、まだ選ばれていないか */
-        fun canAsk(context: Context): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && roles(context).run {
-            isRoleAvailable(RoleManager.ROLE_CALL_SCREENING) && !isRoleHeld(RoleManager.ROLE_CALL_SCREENING)
+        fun canAsk(context: Context): Boolean = isAvailable(context) && !isChosen(context)
+
+        /** 名前を通知で出せるか (アプリの通知か、この種類の通知を切っていると出ない) */
+        fun canNotify(context: Context): Boolean = context.getSystemService(NotificationManager::class.java).run {
+            areNotificationsEnabled() &&
+                getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
         }
 
         @RequiresApi(Build.VERSION_CODES.Q)
