@@ -8,12 +8,17 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.View
 import android.widget.Button
 import android.widget.TextView
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import org.ippoan.employee.databinding.ActivityMainBinding
 import org.ippoan.phonetenko.PhoneTenko
 import org.ippoan.phonetenko.PhoneTenkoProblem
@@ -36,6 +41,8 @@ class MainActivity : Activity() {
                 Registration.unregister(this)
             }
         }
+        binding.scan.setOnClickListener { scan() }
+        binding.support.setOnClickListener { openSupport() }
         IssuanceRegistry.register(this) { Registration.onChange?.invoke() }
     }
 
@@ -64,6 +71,42 @@ class MainActivity : Activity() {
         refresh()
     }
 
+    /**
+     * キオスクの Chrome が出した QR を読み、Google Play 開発者サービスの登録の画面へ渡す (携帯のカメラで読むのと同じ)。
+     * 近くにあるかの確認と、アプリを選ぶ画面はその先で出る。
+     */
+    private fun scan() {
+        val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+        GmsBarcodeScanning.getClient(this, options).startScan()
+            .addOnSuccessListener { open(it.rawValue.orEmpty()) }
+            .addOnFailureListener {
+                Log.w(TAG, "カメラを開けない (${it.javaClass.simpleName})")
+                notice("カメラを開けませんでした。携帯のカメラのアプリで QR を読んでください")
+            }
+    }
+
+    private fun open(qr: String) {
+        // Chrome が別の端末とつなぐときの QR だけを開く (ほかの URL は開かない)
+        if (!qr.startsWith("FIDO:/")) return notice("登録の QR ではありません。キオスクの「携帯の登録」で出る QR を読んでください")
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(qr)))
+        } catch (e: ActivityNotFoundException) {
+            notice("この携帯では登録の画面を開けません。Google Play 開発者サービスを更新してください")
+        }
+    }
+
+    /**
+     * 別アプリの「遠隔サポート」(repo の `remote/`) で画面の共有を始める。画面を操作する強い権限は、点呼の鍵を持つ
+     * このアプリには入れない。始める前に、本人の許可を OS が求める。
+     */
+    private fun openSupport() {
+        try {
+            startActivity(Intent(SUPPORT_ACTION).setPackage(SUPPORT_PACKAGE))
+        } catch (e: ActivityNotFoundException) {
+            notice("「遠隔サポート」のアプリが入っていません。システム管理者に連絡してください")
+        }
+    }
+
     private fun notice(message: String) {
         Registration.notice = message
         render()
@@ -89,6 +132,7 @@ class MainActivity : Activity() {
         val registered = PhoneTenko.isRegistered(this)
         binding.progress.show(busy)
         binding.guide.show(!busy && !registered)
+        binding.scan.isEnabled = !busy && IssuanceRegistry.failed == null
         IssuanceRegistry.failed?.let {
             binding.guide.text = getString(R.string.guide_unavailable, it)
         } ?: binding.guide.setText(R.string.guide)
@@ -136,5 +180,11 @@ class MainActivity : Activity() {
 
     private fun View.show(visible: Boolean) {
         visibility = if (visible) View.VISIBLE else View.GONE
+    }
+
+    private companion object {
+        const val TAG = "MainActivity"
+        const val SUPPORT_PACKAGE = "org.ippoan.remotesupport"
+        const val SUPPORT_ACTION = "org.ippoan.remotesupport.action.SHARE"
     }
 }

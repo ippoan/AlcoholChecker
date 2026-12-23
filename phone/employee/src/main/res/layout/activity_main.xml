@@ -76,6 +76,24 @@
                 android:text="@string/open_settings" />
         </LinearLayout>
 
+        <Button
+            android:id="@+id/scan"
+            android:layout_width="match_parent"
+            android:layout_height="112dp"
+            android:layout_marginTop="32dp"
+            android:text="@string/scan"
+            android:textSize="24sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/support"
+            android:layout_width="match_parent"
+            android:layout_height="112dp"
+            android:layout_marginTop="16dp"
+            android:text="@string/support"
+            android:textSize="24sp"
+            android:textStyle="bold" />
+
         <TextView
             android:id="@+id/notice"
             android:layout_width="match_parent"

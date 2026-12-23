@@ -51,6 +51,8 @@ android {
 
 dependencies {
     implementation(project(":phonetenko"))
+    // カメラの許可なしで QR を読む (読み取りの画面は Google Play 開発者サービスが出す)
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     // Chrome からの登録の申し出を受ける (Digital Credentials の保存先になる)
     implementation("androidx.credentials:credentials:1.7.0-alpha03")
     implementation("androidx.credentials.registry:registry-provider:1.0.0-alpha05")
