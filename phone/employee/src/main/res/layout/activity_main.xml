@@ -11,6 +11,34 @@
         android:orientation="vertical"
         android:padding="24dp">
 
+        <!-- 「付近のデバイス」の許可が無い間、出し続ける -->
+        <LinearLayout
+            android:id="@+id/permission"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="24dp"
+            android:background="#B3261E"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/permission_missing"
+                android:textColor="@android:color/white"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/permissionFix"
+                android:layout_width="match_parent"
+                android:layout_height="72dp"
+                android:layout_marginTop="12dp"
+                android:text="@string/permission_fix"
+                android:textSize="20sp" />
+        </LinearLayout>
+
         <Button
             android:id="@+id/update"
             android:layout_width="match_parent"

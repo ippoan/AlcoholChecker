@@ -8,6 +8,9 @@
     <string name="support">サポートを受ける</string>
     <string name="guide_unavailable">この携帯では登録を受け取れません。Google Play 開発者サービスを更新してから、開き直してください (%s)</string>
     <string name="registered">社員証</string>
+    <string name="permission_missing">「付近のデバイス」が許可されていません。許可するまで、この携帯を置いて使うことができません</string>
+    <string name="permission_fix">許可する</string>
+    <string name="permission_steps">「権限」→「付近のデバイス」→「許可」の順に押してください</string>
     <string name="open_settings">設定を開く</string>
     <string name="unregister">この携帯の登録を消す</string>
 </resources>

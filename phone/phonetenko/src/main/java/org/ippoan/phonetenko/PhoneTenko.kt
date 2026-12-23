@@ -16,7 +16,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.nfc.NfcAdapter
 import android.os.BatteryManager
 import android.os.Build
@@ -121,13 +120,8 @@ object PhoneTenko {
     fun bluetoothProblem(context: Context): PhoneTenkoProblem? {
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
         return when {
-            missingPermissions(context).isNotEmpty() -> PhoneTenkoProblem(
-                "許可がありません。設定で「付近のデバイス」を許可してください",
-                Intent(
-                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.fromParts("package", context.packageName, null)
-                )
-            )
+            // 許可へ進むボタンは、画面の側が別に出す
+            missingPermissions(context).isNotEmpty() -> PhoneTenkoProblem("「付近のデバイス」の許可がありません", null)
             adapter?.isEnabled != true ->
                 PhoneTenkoProblem("Bluetooth をオンにしてください", Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
             !adapter.isMultipleAdvertisementSupported -> PhoneTenkoProblem("この機種では使えません", null)

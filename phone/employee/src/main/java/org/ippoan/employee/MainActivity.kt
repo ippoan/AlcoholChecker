@@ -12,10 +12,12 @@ import android.net.Uri
 import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Log
 import android.view.View
 import android.widget.Button
 import android.widget.TextView
+import android.widget.Toast
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
@@ -44,6 +46,7 @@ class MainActivity : Activity() {
         }
         binding.scan.setOnClickListener { scan() }
         binding.support.setOnClickListener { startActivity(Intent(this, SupportActivity::class.java)) }
+        binding.permissionFix.setOnClickListener { askPermissions(PERMISSION_BUTTON) }
         binding.update.setOnClickListener { Update.open(this) }
         binding.version.text = getString(R.string.version, Update.versionName(this))
         Update.check(this) { Registration.onChange?.invoke() }
@@ -73,6 +76,37 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         refresh()
+        // 2 回断った後は、OS が確認の窓を出さずに断りを返す。ボタンから来たときは設定の画面へ進む
+        if (requestCode == PERMISSION_BUTTON && !couldExplain && !canExplain() &&
+            PhoneTenko.missingPermissions(this).isNotEmpty()
+        ) openAppSettings()
+    }
+
+    /** 求める前に、OS が「1 回だけ断られている」と見ていたか (このときは確認の窓がもう一度出る)。 */
+    private var couldExplain = false
+
+    private fun canExplain() =
+        PhoneTenko.missingPermissions(this).any { shouldShowRequestPermissionRationale(it) }
+
+    private fun askPermissions(requestCode: Int) {
+        val missing = PhoneTenko.missingPermissions(this)
+        if (missing.isEmpty()) return
+        couldExplain = canExplain()
+        requestPermissions(missing.toTypedArray(), requestCode)
+    }
+
+    /** このアプリの情報の画面 (許可の画面そのものを開く口は、普通のアプリには無い)。 */
+    private fun openAppSettings() {
+        Toast.makeText(this, R.string.permission_steps, Toast.LENGTH_LONG).show()
+        openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+    }
+
+    private fun openSettings(settings: Intent) {
+        try {
+            startActivity(settings)
+        } catch (e: ActivityNotFoundException) {
+            notice("設定の画面を開けません。携帯の設定から直してください")
+        }
     }
 
     /**
@@ -124,6 +158,7 @@ class MainActivity : Activity() {
         val busy = PhoneTenko.busy
         val registered = PhoneTenko.isRegistered(this)
         binding.progress.show(busy)
+        binding.permission.show(registered && PhoneTenko.missingPermissions(this).isNotEmpty())
         binding.update.show(Update.available != null)
         binding.update.text = getString(R.string.update, Update.available)
         binding.guide.show(!busy && !registered)
@@ -155,8 +190,7 @@ class MainActivity : Activity() {
 
         if (Registration.askPermissions) {
             Registration.askPermissions = false
-            val missing = PhoneTenko.missingPermissions(this)
-            if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 0)
+            askPermissions(PERMISSION_AFTER_REGISTER)
         }
     }
 
@@ -164,13 +198,7 @@ class MainActivity : Activity() {
         text.text = "$name: ${problem?.message ?: ready}"
         val settings = problem?.settings
         fix.show(settings != null)
-        fix.setOnClickListener {
-            try {
-                startActivity(settings)
-            } catch (e: ActivityNotFoundException) {
-                notice("設定の画面を開けません。携帯の設定から直してください")
-            }
-        }
+        fix.setOnClickListener { settings?.let(::openSettings) }
     }
 
     private fun View.show(visible: Boolean) {
@@ -179,5 +207,7 @@ class MainActivity : Activity() {
 
     private companion object {
         const val TAG = "MainActivity"
+        const val PERMISSION_AFTER_REGISTER = 0
+        const val PERMISSION_BUTTON = 1
     }
 }
