@@ -1,9 +1,12 @@
 package org.ippoan.employee
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
@@ -58,26 +61,56 @@ class ContactsActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) = render()
         })
+        binding.callerName.setOnClickListener { askCallerName() }
         load()
     }
 
+    override fun onResume() {
+        super.onResume()
+        binding.callerName.visibility = if (CallerNameService.canAsk(this)) View.VISIBLE else View.GONE
+    }
+
+    /** 着信のときに名前を出すアプリに選んでもらう。名前は通知で出すので、通知の許可も続けて求める */
+    private fun askCallerName() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) startActivityForResult(CallerNameService.askIntent(this), 0)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode == RESULT_OK && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+    }
+
+    /** 控えがあればすぐ出し、サーバーには裏で確かめる。変わっていたら一覧を入れ替える */
     private fun load() {
         message(R.string.contacts_loading, retry = false)
         thread {
-            val result = runCatching { Contacts.fetch(this) }
+            if (all.isEmpty()) Contacts.saved(this)?.let(::show)
+            val result = runCatching { Contacts.sync(this) }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 result.onSuccess {
-                    all = it
-                    render()
+                    if (it != null) show(it)
                 }.onFailure {
                     // 中身は出さない (応答に名前と番号が入りうる)
                     Log.w("ContactsActivity", "連絡先を読めない (${it.javaClass.simpleName})")
-                    if (it is Contacts.NotRegistered) message(R.string.contacts_not_registered, retry = false)
-                    else message(R.string.contacts_failed, retry = true)
+                    if (it is Contacts.NotRegistered) {
+                        all = emptyList()
+                        shown = all
+                        rows.notifyDataSetChanged()
+                        message(R.string.contacts_not_registered, retry = false)
+                    } else if (all.isEmpty()) message(R.string.contacts_failed, retry = true)
+                    // 控えを出せているときは、読めなかったことを一覧の邪魔にしない
                 }
             }
         }
+    }
+
+    private fun show(contacts: List<Contact>) = runOnUiThread {
+        all = contacts
+        render()
     }
 
     private fun render() {

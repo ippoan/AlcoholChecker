@@ -23,6 +23,14 @@
         android:inputType="text"
         android:textSize="18sp" />
 
+    <Button
+        android:id="@+id/caller_name"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:text="@string/caller_ask"
+        android:textSize="16sp"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/message"
         android:layout_width="match_parent"

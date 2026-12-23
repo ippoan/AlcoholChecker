@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.ContactsContract
 import org.ippoan.phonetenko.PhoneTenko
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -28,7 +29,7 @@ data class Contact(val name: String, val kana: String?, val loginId: String?, va
 
 /**
  * 会社の連絡先。auth-worker の `/device/phone-contacts` が、登録した携帯の署名を毎回確かめて返す。
- * 携帯には保存しない (登録を消した後・退職した後に残さない)。番号と名前はログに出さない。
+ * 控え ([ContactsStore]) があれば画面はそれで出し、サーバーには裏で確かめる。番号と名前はログに出さない。
  */
 object Contacts {
     private const val ENDPOINT = "https://auth.ippoan.org/device/phone-contacts"
@@ -40,9 +41,41 @@ object Contacts {
     /** 登録が取り消されている */
     class NotRegistered : IOException("登録が無い")
 
-    /** メインスレッドの外で呼ぶ */
+    /** 控えの連絡先。まだ無ければ null。メインスレッドの外で呼ぶ */
+    fun saved(context: Context): List<Contact>? =
+        ContactsStore.load(context)?.let { json -> runCatching { parse(json) }.getOrNull() }
+
+    /**
+     * サーバーに確かめ、変わっていたら控えを入れ替えてその連絡先を返す。変わっていなければ null。
+     * 登録が取り消されていたら控えも消す。メインスレッドの外で呼ぶ
+     */
     @Throws(IOException::class)
-    fun fetch(context: Context): List<Contact> {
+    fun sync(context: Context): List<Contact>? {
+        val json = try {
+            fetch(context)
+        } catch (e: NotRegistered) {
+            forget(context)
+            throw e
+        }
+        if (json == ContactsStore.load(context)) return null
+        val contacts = try {
+            parse(json)
+        } catch (e: JSONException) {
+            throw IOException("連絡先の応答の形が違う", e)
+        }
+        ContactsStore.save(context, json)
+        ContactsSyncJob.schedule(context)
+        return contacts
+    }
+
+    /** 登録を消した・取り消された */
+    fun forget(context: Context) {
+        ContactsStore.clear(context)
+        ContactsSyncJob.cancel(context)
+    }
+
+    @Throws(IOException::class)
+    private fun fetch(context: Context): String {
         val proof = PhoneTenko.supportProof(context) ?: throw NotRegistered()
         val connection = URL(ENDPOINT).openConnection() as HttpURLConnection
         try {
@@ -54,7 +87,7 @@ object Contacts {
             connection.setRequestProperty("Content-Type", "application/json")
             connection.outputStream.use { it.write(proof.toByteArray()) }
             when (val status = connection.responseCode) {
-                200 -> return parse(connection.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8))
+                200 -> return connection.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8)
                 401 -> throw NotRegistered()
                 else -> throw IOException("HTTP $status")
             }

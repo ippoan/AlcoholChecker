@@ -30,7 +30,10 @@ object Registration {
 
     fun unregister(context: Context) {
         notice = null
-        PhoneTenko.unregister(context) { error -> finish(error ?: "この携帯の登録を消しました") }
+        PhoneTenko.unregister(context) { error ->
+            if (error == null) Contacts.forget(context)
+            finish(error ?: "この携帯の登録を消しました")
+        }
         onChange?.invoke()
     }
 

@@ -1,0 +1,81 @@
+package org.ippoan.employee
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.role.RoleManager
+import android.content.Context
+import android.os.Build
+import android.telecom.Call
+import android.telecom.CallScreeningService
+import androidx.annotation.RequiresApi
+
+/**
+ * 着信の番号が会社の連絡先にあれば、名前を通知で出す。本人が「発信者情報のアプリ」に選んだときだけ OS が呼ぶ
+ * (Android 10 から)。携帯の電話帳にある番号では呼ばれず、電話のアプリが名前を出す。
+ *
+ * ★ どの着信もそのまま鳴らす (止める・記録から消すことはしない)。番号と名前はログに出さない
+ */
+class CallerNameService : CallScreeningService() {
+    override fun onScreenCall(details: Call.Details) {
+        // 名前を調べるより先に答える (5 秒答えないと OS が待つのをやめる)
+        respondToCall(details, CallResponse.Builder().build())
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || details.callDirection != Call.Details.DIRECTION_INCOMING) return
+        val number = details.handle?.schemeSpecificPart ?: return
+        val contact = Contacts.saved(this)?.let { findCaller(it, number) } ?: return
+        show(contact)
+    }
+
+    private fun show(contact: Contact) {
+        val manager = getSystemService(NotificationManager::class.java)
+        // 着信音に重ねて鳴らさず、画面の上に出すだけ
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL, getString(R.string.caller_channel), NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(null, null)
+                enableVibration(false)
+            }
+        )
+        manager.notify(
+            NOTIFICATION_ID,
+            Notification.Builder(this, CHANNEL)
+                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setContentTitle(getString(R.string.caller_title, contact.name))
+                .setContentText(contact.kana ?: getString(R.string.app_name))
+                .setCategory(Notification.CATEGORY_CALL)
+                // ロック中の画面にも名前を出す (誰からかを見るための通知なので)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setTimeoutAfter(SHOW_MS)
+                .setAutoCancel(true)
+                .build()
+        )
+    }
+
+    companion object {
+        private const val CHANNEL = "caller"
+        private const val NOTIFICATION_ID = 1
+        private const val SHOW_MS = 60_000L
+
+        /** 会社の連絡先のうち、その番号の人。2 人以上が同じ番号なら、決めずに null */
+        internal fun findCaller(contacts: List<Contact>, number: String): Contact? {
+            val local = localNumber(number)
+            return contacts.filter { local in it.phones }.singleOrNull()
+        }
+
+        /** `+81 90-…` を `090…` に揃える (サーバーの番号と同じ形) */
+        internal fun localNumber(number: String): String {
+            val digits = number.filter { it in '0'..'9' }
+            return if (number.trimStart().startsWith("+81")) "0" + digits.drop(2).removePrefix("0") else digits
+        }
+
+        /** 使えて、まだ選ばれていないか */
+        fun canAsk(context: Context): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && roles(context).run {
+            isRoleAvailable(RoleManager.ROLE_CALL_SCREENING) && !isRoleHeld(RoleManager.ROLE_CALL_SCREENING)
+        }
+
+        @RequiresApi(Build.VERSION_CODES.Q)
+        fun askIntent(context: Context) = roles(context).createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING)
+
+        @RequiresApi(Build.VERSION_CODES.Q)
+        private fun roles(context: Context) = context.getSystemService(RoleManager::class.java)
+    }
+}

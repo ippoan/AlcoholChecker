@@ -43,6 +43,21 @@
             android:label="@string/contacts"
             android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
 
+        <service
+            android:name=".ContactsSyncJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- 本人が「発信者情報のアプリ」に選んだときだけ、着信で OS が呼ぶ -->
+        <service
+            android:name=".CallerNameService"
+            android:exported="true"
+            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
+
         <!-- Chrome からの登録の申し出で「社員アプリ」が選ばれると、Google Play 開発者サービスが開く -->
         <activity
             android:name=".ReceiveActivity"

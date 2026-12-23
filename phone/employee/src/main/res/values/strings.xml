@@ -19,6 +19,9 @@
     <string name="contacts_failed">連絡先を読めませんでした。通信を確かめて、もう一度お試しください</string>
     <string name="contacts_not_registered">この携帯の登録が取り消されています。キオスクの「携帯の登録」でもう一度登録してください</string>
     <string name="contacts_retry">もう一度読む</string>
+    <string name="caller_ask">着信のとき、社員の名前を出す</string>
+    <string name="caller_channel">着信の名前</string>
+    <string name="caller_title">%s さんからの電話</string>
     <string name="contact_no_phone">電話番号なし</string>
     <string name="contact_dial">電話</string>
     <string name="contact_no_dialer">この携帯では、電話のアプリを開けません</string>
