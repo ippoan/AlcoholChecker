@@ -69,6 +69,7 @@ class MainActivity : Activity() {
         Registration.onChange = ::render
         // 閉じずに戻ったときも調べる (開いたままの携帯に、新しい版が出ないままにしない)
         Update.check(this) { Registration.onChange?.invoke() }
+        PhoneTenko.refreshSite(this) { Registration.onChange?.invoke() }
         // OS だけが送れる protected broadcast なので、exported の指定は要らない
         registerReceiver(adapterChanged, IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED).apply {
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
@@ -169,7 +170,8 @@ class MainActivity : Activity() {
 
     private fun render() {
         val busy = PhoneTenko.busy
-        val registered = PhoneTenko.isRegistered(this)
+        val site = PhoneTenko.site(this)
+        val registered = site != null
         binding.progress.show(busy)
         binding.permission.show(registered && PhoneTenko.missingPermissions(this).isNotEmpty())
         binding.version.text =
@@ -188,7 +190,9 @@ class MainActivity : Activity() {
             binding.guide.text = getString(R.string.guide_unavailable, it)
         } ?: binding.guide.setText(R.string.guide)
         binding.card.show(!busy && registered)
-        binding.contacts.show(!busy && registered)
+        binding.contacts.show(!busy && site?.contacts != null)
+        // 登録の無い携帯は、一歩庵のサポートの承認を受ける
+        binding.support.show(site == null || site.support != null)
         binding.unregister.show(!busy && registered)
         binding.notice.show(!busy && Registration.notice != null)
         binding.notice.text = Registration.notice
@@ -210,7 +214,7 @@ class MainActivity : Activity() {
             )
         }
 
-        renderCallerName()
+        renderCallerName(site == null || site.contacts != null)
 
         if (Registration.askPermissions) {
             Registration.askPermissions = false
@@ -219,13 +223,13 @@ class MainActivity : Activity() {
     }
 
     /** 着信のときに社員の名前を出す設定。使えるまでは社員証の欄の「使う」、使えたら行の横の歯車 (やめるとき) */
-    private fun renderCallerName() {
-        val available = CallerNameService.isAvailable(this)
+    private fun renderCallerName(hasContacts: Boolean) {
+        val available = hasContacts && CallerNameService.isAvailable(this)
         val chosen = CallerNameService.isChosen(this)
         val notifies = CallerNameService.canNotify(this)
         binding.caller.show(available)
         binding.callerFix.show(available && !(chosen && notifies))
-        binding.callerChange.show(chosen)
+        binding.callerChange.show(available && chosen)
         if (!available) return
         binding.caller.setText(
             when {

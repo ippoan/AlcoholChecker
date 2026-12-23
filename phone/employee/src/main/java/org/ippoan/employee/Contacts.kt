@@ -28,17 +28,16 @@ data class Contact(val name: String, val kana: String?, val loginId: String?, va
 }
 
 /**
- * 会社の連絡先。auth-worker の `/device/phone-contacts` が、登録した携帯の署名を毎回確かめて返す。
+ * 会社の連絡先。登録した会社のサーバー (案内の `contacts`) が、登録した携帯の署名を毎回確かめて返す。
  * 控え ([ContactsStore]) があれば画面はそれで出し、サーバーには裏で確かめる。番号と名前はログに出さない。
  */
 object Contacts {
-    private const val ENDPOINT = "https://auth.ippoan.org/device/phone-contacts"
     private const val TIMEOUT_MS = 20_000
 
     /** LINE WORKS のアプリ (https://line.worksmobile.com/.well-known/assetlinks.json にある日本向けの物) */
     private const val LINE_WORKS = "com.gworks.oneapp.works"
 
-    /** 登録が取り消されている */
+    /** 登録が取り消されている。会社が連絡先をやめたときも同じ扱い (控えを消す) */
     class NotRegistered : IOException("登録が無い")
 
     /** 控えの連絡先。まだ無ければ null。メインスレッドの外で呼ぶ */
@@ -77,15 +76,17 @@ object Contacts {
     @Throws(IOException::class)
     private fun fetch(context: Context): String {
         val proof = PhoneTenko.supportProof(context) ?: throw NotRegistered()
-        val connection = URL(ENDPOINT).openConnection() as HttpURLConnection
+        val endpoint = proof.site.contacts ?: throw NotRegistered()
+        val connection = URL(endpoint).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "POST"
+            connection.instanceFollowRedirects = false
             connection.connectTimeout = TIMEOUT_MS
             connection.readTimeout = TIMEOUT_MS
             connection.useCaches = false
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
-            connection.outputStream.use { it.write(proof.toByteArray()) }
+            connection.outputStream.use { it.write(proof.json.toByteArray()) }
             when (val status = connection.responseCode) {
                 200 -> return connection.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8)
                 401 -> throw NotRegistered()

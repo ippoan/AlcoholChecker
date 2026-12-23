@@ -27,29 +27,38 @@ class ReceiveActivity : Activity() {
         super.onCreate(savedInstanceState)
         // 作り直されたとき: 通信は続いていて、結果は社員証の画面に出る
         if (savedInstanceState != null) return finish()
-        val request = PendingIntentHandler.retrieveProviderCreateCredentialRequest(intent)?.callingRequest
-        val code = (request as? CreateDigitalCredentialRequest)?.let { PhoneTenkoOffer.parseCode(it.requestJson) }
+        val received = PendingIntentHandler.retrieveProviderCreateCredentialRequest(intent)
+        val request = received?.callingRequest
+        hasOrigin = received?.callingAppInfo?.isOriginPopulated() == true
+        val offer = (request as? CreateDigitalCredentialRequest)?.let { PhoneTenkoOffer.parse(it.requestJson) }
         when {
-            code == null -> {
+            offer == null -> {
                 Log.w(TAG, "登録の申し出ではない (${request?.javaClass?.simpleName})")
                 fail("登録の申し出ではありません", CreateCredentialUnknownException())
             }
             PhoneTenko.busy -> fail("登録の途中です", CreateCredentialUnknownException())
-            !PhoneTenko.isRegistered(this) -> register(code)
+            !PhoneTenko.isRegistered(this) -> register(offer)
             // 1 台に 1 社だけ。コードは 1 回しか使えないので、送る前に確かめる
             else -> AlertDialog.Builder(this)
                 .setTitle("いまの登録を消して入れ替えますか")
                 .setMessage("この携帯は登録済みです")
-                .setPositiveButton("入れ替える") { _, _ -> register(code) }
+                .setPositiveButton("入れ替える") { _, _ -> register(offer) }
                 .setNegativeButton("やめる") { _, _ -> fail(null, CreateCredentialCancellationException()) }
                 .setOnCancelListener { fail(null, CreateCredentialCancellationException()) }
                 .show()
         }
     }
 
-    private fun register(code: String) = Registration.register(this, code) { error ->
+    /**
+     * 申し出を出したページの住所が、携帯に届いたか。届くなら、申し出の会社の住所と同じときだけ受けるようにできる。
+     * QR で別の端末から来たときにも届くかが分からないので、まずは有無だけを Chrome へ返して記録する
+     */
+    private var hasOrigin = false
+
+    private fun register(offer: PhoneTenkoOffer.Offer) = Registration.register(this, offer) { error ->
         if (error != null) return@register fail(error, CreateCredentialUnknownException())
-        val response = JSONObject().put("protocol", PhoneTenkoOffer.PROTOCOL).put("data", JSONObject())
+        val response = JSONObject().put("protocol", PhoneTenkoOffer.PROTOCOL)
+            .put("data", JSONObject().put("has_origin", hasOrigin))
         setResult(RESULT_OK, Intent().also {
             PendingIntentHandler.setCreateCredentialResponse(it, CreateDigitalCredentialResponse(response.toString()))
         })

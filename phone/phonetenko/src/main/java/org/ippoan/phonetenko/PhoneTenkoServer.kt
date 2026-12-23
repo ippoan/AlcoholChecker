@@ -15,16 +15,40 @@ import java.net.URL
  */
 internal object PhoneTenkoServer {
     private const val TAG = "PhoneTenkoServer"
-    private const val BASE_URL = "https://alc.ippoan.org/api/employee-phones"
     private const val KEY_LENGTH = 32
     private const val TIMEOUT_MS = 10_000
     private const val RETRY = "管理者にもう一度登録を始めてもらってください"
     private val UUID_FORMAT = Regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 
+    /** 会社のサーバーの案内を読む。通信できない・形が違うときは例外 */
+    private fun site(issuer: String): PhoneTenkoSite {
+        val (status, body) = request(issuer + PhoneTenkoSite.WELL_KNOWN, null)
+        if (status != HttpURLConnection.HTTP_OK) throw IOException("HTTP $status")
+        return PhoneTenkoSite.parse(issuer, JSONObject(body))
+    }
+
+    /** 登録した会社の行き先が変わっていたら入れ替える。読めなければ今のまま使う */
+    fun refreshSite(context: Context) {
+        val registration = PhoneTenkoStore.load(context) ?: return
+        try {
+            val site = site(registration.site.issuer)
+            if (site != registration.site) PhoneTenkoStore.updateSite(context, registration, site)
+        } catch (e: Exception) {
+            Log.w(TAG, "サーバーの案内を読めない (${e.javaClass.simpleName})")
+        }
+    }
+
     /** コードを鍵に替えて保存する。 */
-    fun claim(context: Context, code: String): String? {
+    fun claim(context: Context, offer: PhoneTenkoOffer.Offer): String? {
+        // コードは 1 回しか使えないので、行き先が分かってから送る
+        val site = try {
+            site(offer.issuer)
+        } catch (e: Exception) {
+            Log.w(TAG, "サーバーの案内を読めない (${e.javaClass.simpleName})")
+            return "会社のサーバーを確かめられませんでした。通信を確かめて、もう一度登録を始めてください"
+        }
         val (status, body) = try {
-            post("claim", JSONObject().put("code", code).put("label", Build.MODEL))
+            request(site.claim, JSONObject().put("code", offer.code).put("label", Build.MODEL))
         } catch (e: IOException) {
             Log.w(TAG, "登録で通信できない (${e.javaClass.simpleName})")
             // サーバーに届いた後で切れたなら、コードはもう使えない
@@ -43,7 +67,7 @@ internal object PhoneTenkoServer {
             val phoneId = json.getString("phone_id").lowercase()
             key = Base64.decode(json.getString("key"), Base64.DEFAULT)
             require(UUID_FORMAT.matches(tenantId) && UUID_FORMAT.matches(phoneId) && key.size == KEY_LENGTH)
-            PhoneTenkoStore.save(context, tenantId, phoneId, key)
+            PhoneTenkoStore.save(context, tenantId, phoneId, key, site)
             null
         } catch (e: Exception) { // 応答の形が違う・Keystore の失敗。中身が混じるので message は出さない
             Log.w(TAG, "登録を保存できない (${e.javaClass.simpleName})")
@@ -59,8 +83,8 @@ internal object PhoneTenkoServer {
             val mac = PhoneTenkoProtocol.unregisterMac(
                 registration.tenantId, registration.phoneId, registration::hmac
             )
-            val (status, _) = post(
-                "unregister",
+            val (status, _) = request(
+                registration.site.unregister,
                 JSONObject()
                     .put("tenant_id", registration.tenantId)
                     .put("phone_id", registration.phoneId)
@@ -79,20 +103,23 @@ internal object PhoneTenkoServer {
         }
     }
 
-    /** 応答の番号と、200 のときだけその本文。 */
-    private fun post(path: String, json: JSONObject): Pair<Int, String> {
-        val body = json.toString().toByteArray(Charsets.UTF_8)
-        val connection = URL("$BASE_URL/$path").openConnection() as HttpURLConnection
+    /** [json] を送る (null なら読むだけ)。応答の番号と、200 のときだけその本文。 */
+    private fun request(url: String, json: JSONObject?): Pair<Int, String> {
+        val connection = URL(url).openConnection() as HttpURLConnection
         try {
-            connection.requestMethod = "POST"
             connection.instanceFollowRedirects = false
             connection.connectTimeout = TIMEOUT_MS
             connection.readTimeout = TIMEOUT_MS
-            connection.setRequestProperty("Content-Type", "application/json")
-            connection.doOutput = true
-            // 長さを決めておくと、切れたときに HttpURLConnection が黙って送り直さない
-            connection.setFixedLengthStreamingMode(body.size)
-            connection.outputStream.use { it.write(body) }
+            connection.useCaches = false
+            if (json != null) {
+                val body = json.toString().toByteArray(Charsets.UTF_8)
+                connection.requestMethod = "POST"
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.doOutput = true
+                // 長さを決めておくと、切れたときに HttpURLConnection が黙って送り直さない
+                connection.setFixedLengthStreamingMode(body.size)
+                connection.outputStream.use { it.write(body) }
+            }
             val status = connection.responseCode
             if (status != HttpURLConnection.HTTP_OK) return Pair(status, "")
             return Pair(status, connection.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8))

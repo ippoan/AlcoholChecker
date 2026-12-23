@@ -58,7 +58,6 @@ class ShareSession(
 
     private companion object {
         const val TAG = "ShareSession"
-        const val SIGNALING_URL = "wss://alc-signaling.ippoan.org"
         const val CHAT_ID = 1
         const val PING_MS = 30_000L
         const val RETRY_MS = 3_000L
@@ -146,22 +145,22 @@ class ShareSession(
 
     private fun connect() {
         thread {
-            val token = try {
-                Account.shareToken(context)
+            val access = try {
+                Account.access(context)
             } catch (e: Exception) { // 通信できない・応答の形が違う・Keystore の失敗
                 Log.w(TAG, "鍵を取れない (${e.javaClass.simpleName})")
                 post { main.postDelayed(::connect, RETRY_MS) }
                 return@thread
             }
             post {
-                if (token == null) listener.onEnd("この携帯の登録が取り消されています。キオスクの「携帯の登録」でもう一度登録してください")
-                else open(token)
+                if (access == null) listener.onEnd("この携帯の登録が取り消されています。キオスクの「携帯の登録」でもう一度登録してください")
+                else open(access)
             }
         }
     }
 
-    private fun open(token: String) {
-        val request = Request.Builder().url("$SIGNALING_URL/room/$room?role=device&token=$token").build()
+    private fun open(access: Account.Access) {
+        val request = Request.Builder().url("${access.signaling}/room/$room?role=device&token=${access.token}").build()
         socket = Account.http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) = post {
                 Log.i(TAG, "部屋に入った")

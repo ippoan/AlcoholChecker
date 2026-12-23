@@ -11,7 +11,6 @@ import androidx.credentials.registry.provider.RegistryManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import org.ippoan.phonetenko.PhoneTenkoOffer
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
@@ -19,7 +18,8 @@ import java.nio.ByteOrder
 
 /**
  * Chrome の登録の申し出の「保存先」に、このアプリが出るようにする。覚えるのは Google Play 開発者サービスで、
- * アプリを一度開けば残る。どの申し出に出すかは issuance_matcher.wasm が発行元で決める。
+ * アプリを一度開けば残る。発行元 (会社のサーバー) の一覧を渡さないので、issuance_matcher.wasm はどの会社の申し出にも出す。
+ * 社員アプリの申し出でない物は、選ばれた後に ReceiveActivity が断る。
  */
 object IssuanceRegistry {
     private const val TAG = "IssuanceRegistry"
@@ -58,7 +58,6 @@ object IssuanceRegistry {
                 .put("title", title)
                 .put("subtitle", "この携帯を社員証の代わりに使えるようにします")
                 .put("icon", JSONObject().put("start", 4).put("length", icon.size)))
-            .put("capabilities", JSONObject().put(PhoneTenkoOffer.ISSUER, JSONObject()))
         val offset = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(4 + icon.size).array()
         // matcher は C の文字列として読むので、終わりの 0 を付ける
         return offset + icon + json.toString().toByteArray() + 0

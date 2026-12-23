@@ -10,6 +10,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.ippoan.phonetenko.PhoneTenko
+import org.ippoan.phonetenko.PhoneTenkoSite
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
@@ -22,12 +23,13 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * 共有のたびに取る短い鍵。社員証の代わりに登録した携帯は、その登録だけで取れる (`/device/phone-support-token`)。
+ * 共有のたびに取る短い鍵。社員証の代わりに登録した携帯は、その登録だけで取れる (登録した会社の案内の `support_token`)。
  * まだ登録していない携帯は、管理者の承認を 1 回受ける。口は auth-worker の `/device/pair/start`・`/device/pair/token`・
  * `/device/token` (管理者が確認コードを承認すると、この携帯だけの鍵が 1 回だけ渡る)。
  * 通信する関数はメインスレッドの外で呼ぶ。鍵・コードはログに出さない。
  */
 object Account {
+    /** 承認の口。会社のサーバーに登録した携帯は使わない */
     private const val BASE_URL = "https://auth.ippoan.org"
 
     /** auth-worker の `DEVICE_ROLE_PHONE_REMOTE`。できるのは、画面をシステム管理者に見せることだけ */
@@ -39,6 +41,7 @@ object Account {
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
+        .followRedirects(false)
         .build()
 
     /** 承認待ち。[deviceCode] は秘密、[userCode] は管理者に伝える確認コード */
@@ -79,13 +82,19 @@ object Account {
         }
     }
 
-    /** 共有の部屋に入るための鍵 (1 時間)。登録も承認も取り消されていたら null。 */
+    /** 共有の部屋に入るための鍵 [token] (1 時間) と、部屋のあるサーバー */
+    class Access(val signaling: String, val token: String)
+
+    /** 登録も承認も取り消されていたら null。 */
     @Throws(IOException::class, GeneralSecurityException::class)
-    fun shareToken(context: Context): String? {
+    fun access(context: Context): Access? {
         PhoneTenko.supportProof(context)?.let { proof ->
-            val (status, json) = post("/device/phone-support-token", JSONObject(proof))
-            if (status == 200) return json.getString("access_token")
+            val support = proof.site.support ?: return null
+            val (status, json) = send(support.token, JSONObject(proof.json))
+            if (status == 200) return Access(support.signaling, json.getString("access_token"))
             if (status != 401) throw IOException("support-token HTTP $status")
+            // ほかの会社に登録した携帯の画面を、前に承認を受けた一歩庵の側に見せない
+            if (proof.site.issuer != PhoneTenkoSite.DEFAULT.issuer) return null
         }
         val stored = prefs(context).getString("credential", null) ?: return null
         val (status, json) = post("/device/token", JSONObject(decrypt(stored)))
@@ -94,11 +103,13 @@ object Account {
             return null
         }
         if (status != 200) throw IOException("token HTTP $status")
-        return json.getString("access_token")
+        return Access(PhoneTenkoSite.DEFAULT.support!!.signaling, json.getString("access_token"))
     }
 
-    private fun post(path: String, body: JSONObject): Pair<Int, JSONObject> {
-        val request = Request.Builder().url(BASE_URL + path)
+    private fun post(path: String, body: JSONObject) = send(BASE_URL + path, body)
+
+    private fun send(url: String, body: JSONObject): Pair<Int, JSONObject> {
+        val request = Request.Builder().url(url)
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
         http.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()

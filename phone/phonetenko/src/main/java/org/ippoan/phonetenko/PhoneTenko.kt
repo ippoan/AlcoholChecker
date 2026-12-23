@@ -69,17 +69,31 @@ object PhoneTenko {
 
     fun isRegistered(context: Context): Boolean = PhoneTenkoStore.load(context) != null
 
-    /**
-     * 登録した本人の携帯だと示す JSON (サポートを受けるとき、auth-worker の `/device/phone-support-token` へ送る)。
-     * 登録が無ければ null。Keystore を使うので、メインスレッドの外で呼ぶ。
-     */
-    fun supportProof(context: Context): String? {
+    /** 登録した会社の行き先。登録が無ければ null。 */
+    fun site(context: Context): PhoneTenkoSite? = PhoneTenkoStore.load(context)?.site
+
+    /** 行き先が変わっていないかを裏で確かめる。変わっていたら、入れ替えた後に [onChange] を呼ぶ。 */
+    fun refreshSite(context: Context, onChange: () -> Unit) {
+        val c = context.applicationContext
+        val before = site(c) ?: return
+        thread {
+            PhoneTenkoServer.refreshSite(c)
+            if (site(c) != before) main.post(onChange)
+        }
+    }
+
+    /** 登録した本人の携帯だと示す JSON ([json]) と、それを送ってよい会社の行き先 */
+    class Proof internal constructor(val site: PhoneTenkoSite, val json: String)
+
+    /** 連絡先とサポートの口へ送る証明。登録が無ければ null。Keystore を使うので、メインスレッドの外で呼ぶ。 */
+    fun supportProof(context: Context): Proof? {
         val registration = PhoneTenkoStore.load(context) ?: return null
         val at = System.currentTimeMillis() / 1000
         val mac = PhoneTenkoProtocol.supportMac(registration.tenantId, registration.phoneId, at, registration::hmac)
-        return JSONObject()
+        val json = JSONObject()
             .put("tenant_id", registration.tenantId).put("phone_id", registration.phoneId)
             .put("at", at).put("mac", Base64.encodeToString(mac, Base64.NO_WRAP)).toString()
+        return Proof(registration.site, json)
     }
 
     @SuppressLint("InlinedApi")
@@ -132,13 +146,13 @@ object PhoneTenko {
     }
 
     /**
-     * 1 回限りのコードで登録し、待ち受けを始める。前の登録は、新しい鍵を保存できたときにだけ消える。
+     * 届いた申し出の会社に登録し、待ち受けを始める。前の登録は、新しい鍵を保存できたときにだけ消える。
      * 終わったら [onResult] に、だめならその理由、成功なら null を渡す。[busy] の間に呼ばれた分は捨てる
      * (コードは 1 回しか使えないので、二重に送らない)。
      */
-    fun register(context: Context, code: String, onResult: (error: String?) -> Unit) {
+    fun register(context: Context, offer: PhoneTenkoOffer.Offer, onResult: (error: String?) -> Unit) {
         val c = context.applicationContext
-        inBackground({ PhoneTenkoServer.claim(c, code) }) { error ->
+        inBackground({ PhoneTenkoServer.claim(c, offer) }) { error ->
             if (error == null) ensure(c)
             onResult(error)
         }

@@ -2,6 +2,7 @@ package org.ippoan.employee
 
 import android.content.Context
 import org.ippoan.phonetenko.PhoneTenko
+import org.ippoan.phonetenko.PhoneTenkoOffer
 
 /**
  * 登録・解除の進み具合。通信の間に画面が作り直されても結果を失わないよう、画面の外に置く。
@@ -18,9 +19,11 @@ object Registration {
     var onChange: (() -> Unit)? = null
 
     /** [onResult] には、だめならその理由、成功なら null を渡す */
-    fun register(context: Context, code: String, onResult: (error: String?) -> Unit) {
+    fun register(context: Context, offer: PhoneTenkoOffer.Offer, onResult: (error: String?) -> Unit) {
         notice = null
-        PhoneTenko.register(context, code) { error ->
+        PhoneTenko.register(context, offer) { error ->
+            // 前の会社の連絡先を残さない
+            if (error == null) Contacts.forget(context)
             askPermissions = error == null
             finish(error ?: "登録しました")
             onResult(error)
