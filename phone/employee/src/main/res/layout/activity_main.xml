@@ -11,6 +11,16 @@
         android:orientation="vertical"
         android:padding="24dp">
 
+        <!-- 着信の名前を使っている間だけ。変える・やめるときに開く -->
+        <Button
+            android:id="@+id/callerChange"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_gravity="end"
+            android:text="@string/caller_change"
+            android:visibility="gone" />
+
         <!-- 「付近のデバイス」の許可が無い間、出し続ける -->
         <LinearLayout
             android:id="@+id/permission"
@@ -121,7 +131,8 @@
             <Button
                 android:id="@+id/callerFix"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content" />
+                android:layout_height="wrap_content"
+                android:text="@string/caller_use" />
         </LinearLayout>
 
         <Button

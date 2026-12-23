@@ -48,6 +48,9 @@ class MainActivity : Activity() {
         }
         binding.scan.setOnClickListener { scan() }
         binding.contacts.setOnClickListener { startActivity(Intent(this, ContactsActivity::class.java)) }
+        binding.callerChange.setOnClickListener {
+            openSettings(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+        }
         binding.support.setOnClickListener { startActivity(Intent(this, SupportActivity::class.java)) }
         binding.permissionFix.setOnClickListener { askPermissions(PERMISSION_BUTTON) }
         binding.update.setOnClickListener { Update.open(this) }
@@ -202,14 +205,15 @@ class MainActivity : Activity() {
         }
     }
 
-    /** 着信のときに社員の名前を出す設定。まだなら許可の窓を、選んだ後は変える所 (やめるとき) を開く */
+    /** 着信のときに社員の名前を出す設定。使えるまでは社員証の欄の「使う」、使えたら右上の「設定を変える」(やめるとき) */
     private fun renderCallerName() {
         val available = CallerNameService.isAvailable(this)
-        binding.caller.show(available)
-        binding.callerFix.show(available)
-        if (!available) return
         val chosen = CallerNameService.isChosen(this)
         val notifies = CallerNameService.canNotify(this)
+        binding.caller.show(available)
+        binding.callerFix.show(available && !(chosen && notifies))
+        binding.callerChange.show(chosen)
+        if (!available) return
         binding.caller.setText(
             when {
                 !chosen -> R.string.caller_off
@@ -217,15 +221,11 @@ class MainActivity : Activity() {
                 else -> R.string.caller_on
             }
         )
-        binding.callerFix.setText(if (chosen && notifies) R.string.caller_change else R.string.caller_use)
         binding.callerFix.setOnClickListener {
-            when {
-                !chosen -> askCallerName()
-                !notifies -> openSettings(
-                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                )
-                else -> openSettings(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
-            }
+            if (!chosen) askCallerName()
+            else openSettings(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            )
         }
     }
 
