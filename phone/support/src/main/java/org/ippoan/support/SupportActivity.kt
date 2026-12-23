@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -22,6 +23,7 @@ class SupportActivity : Activity() {
         const val TAG = "SupportActivity"
         const val REQUEST_SCREEN = 1
         const val POLL_RETRY_MS = 5_000L
+        const val PLAY_STORE = "com.android.vending"
     }
 
     private lateinit var binding: ActivitySupportBinding
@@ -41,12 +43,16 @@ class SupportActivity : Activity() {
             }
         }
         binding.inputSettings.setOnClickListener {
-            try {
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            } catch (e: ActivityNotFoundException) {
-                ShareService.notice = "設定の画面を開けません。携帯の設定の「ユーザー補助」から開いてください"
-                render()
-            }
+            openSettings(
+                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+                "設定の画面を開けません。携帯の設定の「ユーザー補助」から開いてください"
+            )
+        }
+        binding.appInfo.setOnClickListener {
+            openSettings(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
+                "アプリ情報を開けません。アプリのアイコンを長押しして「アプリ情報」を押してください"
+            )
         }
         // 共有中の印を通知に出すため。断っても共有はできる
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -156,13 +162,22 @@ class SupportActivity : Activity() {
         val canControl = RemoteInputService.instance != null
         binding.input.show(registered)
         binding.input.text = if (canControl) "管理者の操作: できます (共有している間だけ)"
-        else "管理者の操作: まだできません。設定の「ユーザー補助」で「${applicationInfo.loadLabel(packageManager)}」をオンにしてください" +
-            // Play を通さずに入れたアプリは、OS が初めはオンにさせない (Android 13 から)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                "\n\n「アクセスを拒否されました」と出たら: アプリのアイコンを長押し →「アプリ情報」→ 右上の「︙」→" +
-                    "「制限付き設定を許可」を押してから、もう一度オンにしてください"
-            } else ""
+        else "管理者の操作: まだできません。設定の「ユーザー補助」で「${applicationInfo.loadLabel(packageManager)}」をオンにしてください"
         binding.inputSettings.show(registered && !canControl)
+        binding.restricted.show(registered && !canControl && mayBeRestricted())
+    }
+
+    /** OS が、ユーザー補助を初めはオンにさせない入れ方か (Android 13 から。Play から入れた物は止めない) */
+    private fun mayBeRestricted() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        packageManager.getInstallSourceInfo(packageName).installingPackageName != PLAY_STORE
+
+    private fun openSettings(settings: Intent, failed: String) {
+        try {
+            startActivity(settings)
+        } catch (e: ActivityNotFoundException) {
+            ShareService.notice = failed
+            render()
+        }
     }
 
     private fun View.show(visible: Boolean) {

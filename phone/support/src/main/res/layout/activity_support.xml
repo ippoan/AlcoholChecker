@@ -57,5 +57,46 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text="@string/open_accessibility" />
+
+        <!-- Play を通さずに入れた携帯 (Android 13 から) だけ。OS が、初めはユーザー補助をオンにさせない -->
+        <LinearLayout
+            android:id="@+id/restricted"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/restricted_title"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:lineSpacingMultiplier="1.2"
+                android:text="@string/restricted_before"
+                android:textSize="16sp" />
+
+            <Button
+                android:id="@+id/app_info"
+                android:layout_width="match_parent"
+                android:layout_height="64dp"
+                android:layout_marginTop="8dp"
+                android:text="@string/open_app_info"
+                android:textSize="18sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:lineSpacingMultiplier="1.2"
+                android:text="@string/restricted_after"
+                android:textSize="16sp" />
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>

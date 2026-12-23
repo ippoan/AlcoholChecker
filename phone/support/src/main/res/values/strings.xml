@@ -4,6 +4,10 @@
     <string name="accessibility_description">「サポートを受ける」で画面を共有している間だけ、システム管理者がこの携帯を操作できるようにします。共有していない間は何もしません。</string>
     <string name="register">サポートを使えるようにする</string>
     <string name="open_accessibility">ユーザー補助の設定を開く</string>
+    <string name="restricted_title">「アクセスを拒否されました」と出たときは</string>
+    <string name="restricted_before">Play ストアから入れていないアプリは、Android が最初は止めます。次の順で 1 回だけ解除してください。\n\n1. 出ている窓の「閉じる」を押す\n2. この画面に戻り、下のボタンを押す</string>
+    <string name="open_app_info">ⓘ アプリ情報を開く</string>
+    <string name="restricted_after">3. 開いた画面の右上の「︙」を押す\n4. 「制限付き設定を許可」を押す (指紋や暗証番号を聞かれたら入れる)\n5. この画面に戻り、上の「ユーザー補助の設定を開く」をもう一度押してオンにする\n\n「︙」が無い、または中に「制限付き設定を許可」が無いときは、先に「ユーザー補助の設定を開く」でオンにしてみてください。「アクセスを拒否されました」が一度出た後に、押せるようになります。</string>
     <string name="start_share">画面を共有する</string>
     <string name="stop_share">共有をやめる</string>
 </resources>
