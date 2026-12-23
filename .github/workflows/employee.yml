@@ -72,7 +72,7 @@ jobs:
       # 会社の管理ツールから配る分 (Play の限定公開)。中身は上と同じで、ID だけが違う
       - name: Build company APK
         env:
-          EMPLOYEE_APPLICATION_ID: org.ippoan.employee.company
+          EMPLOYEE_APPLICATION_ID: org.ippoan.employee.ohishi
           EMPLOYEE_VERSION_CODE: ${{ github.run_number }}
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
