@@ -29,6 +29,10 @@ object Update {
     var available: String? = null
         private set
 
+    /** 版の横に出す、調べた結果。Play から入れた携帯では調べないので null */
+    var status: String? = null
+        private set
+
     fun versionName(context: Context): String =
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
 
@@ -37,13 +41,19 @@ object Update {
         if (installer(c) == PLAY_STORE) return
         thread {
             val found = try {
-                newer(fetch(), c.packageManager.getPackageInfo(c.packageName, 0).longVersionCode)
-            } catch (e: Exception) { // 通信できない・応答の形が違う。更新のボタンが出ないだけ
+                Result.success(newer(fetch(), c.packageManager.getPackageInfo(c.packageName, 0).longVersionCode))
+            } catch (e: Exception) { // 通信できない・応答の形が違う
                 Log.w(TAG, "新しい版を調べられない (${e.javaClass.simpleName})")
-                null
+                Result.failure(e)
             }
             Handler(Looper.getMainLooper()).post {
-                available = found
+                // 調べられなかったときは、前に見つけた分を消さない
+                found.onSuccess { available = it }
+                status = when {
+                    found.isFailure -> "新しい版を調べられませんでした。通信を確かめて、開き直してください"
+                    available == null -> "最新です"
+                    else -> null
+                }
                 onDone()
             }
         }

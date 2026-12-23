@@ -48,14 +48,14 @@ class MainActivity : Activity() {
         binding.support.setOnClickListener { startActivity(Intent(this, SupportActivity::class.java)) }
         binding.permissionFix.setOnClickListener { askPermissions(PERMISSION_BUTTON) }
         binding.update.setOnClickListener { Update.open(this) }
-        binding.version.text = getString(R.string.version, Update.versionName(this))
-        Update.check(this) { Registration.onChange?.invoke() }
         IssuanceRegistry.register(this) { Registration.onChange?.invoke() }
     }
 
     override fun onStart() {
         super.onStart()
         Registration.onChange = ::render
+        // 閉じずに戻ったときも調べる (開いたままの携帯に、新しい版が出ないままにしない)
+        Update.check(this) { Registration.onChange?.invoke() }
         // OS だけが送れる protected broadcast なので、exported の指定は要らない
         registerReceiver(adapterChanged, IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED).apply {
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
@@ -159,6 +159,8 @@ class MainActivity : Activity() {
         val registered = PhoneTenko.isRegistered(this)
         binding.progress.show(busy)
         binding.permission.show(registered && PhoneTenko.missingPermissions(this).isNotEmpty())
+        binding.version.text =
+            listOfNotNull(getString(R.string.version, Update.versionName(this)), Update.status).joinToString("\n")
         binding.update.show(Update.available != null)
         binding.update.text = getString(R.string.update, Update.available)
         binding.guide.show(!busy && !registered)
