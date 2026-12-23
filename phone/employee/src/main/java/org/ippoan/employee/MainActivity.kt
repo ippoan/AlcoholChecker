@@ -44,6 +44,9 @@ class MainActivity : Activity() {
         }
         binding.scan.setOnClickListener { scan() }
         binding.support.setOnClickListener { startActivity(Intent(this, SupportActivity::class.java)) }
+        binding.update.setOnClickListener { Update.open(this) }
+        binding.version.text = getString(R.string.version, Update.versionName(this))
+        Update.check(this) { Registration.onChange?.invoke() }
         IssuanceRegistry.register(this) { Registration.onChange?.invoke() }
     }
 
@@ -121,6 +124,8 @@ class MainActivity : Activity() {
         val busy = PhoneTenko.busy
         val registered = PhoneTenko.isRegistered(this)
         binding.progress.show(busy)
+        binding.update.show(Update.available != null)
+        binding.update.text = getString(R.string.update, Update.available)
         binding.guide.show(!busy && !registered)
         binding.scan.isEnabled = !busy && IssuanceRegistry.failed == null
         IssuanceRegistry.failed?.let {

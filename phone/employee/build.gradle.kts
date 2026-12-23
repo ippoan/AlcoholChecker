@@ -60,4 +60,6 @@ dependencies {
     implementation("androidx.credentials:credentials:1.7.0-alpha03")
     implementation("androidx.credentials.registry:registry-provider:1.0.0-alpha05")
     implementation("androidx.credentials.registry:registry-provider-play-services:1.0.0-alpha05")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
