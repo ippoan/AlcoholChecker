@@ -76,8 +76,17 @@ class MainActivity : Activity() {
         })
     }
 
+    /** この画面が一番前か。登録の間は、Google の画面が上に重なっていても onStop が来ず、[render] は呼ばれる */
+    private var inFront = false
+
+    override fun onPause() {
+        inFront = false
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        inFront = true
         refresh() // 設定を直して戻ったときもここで始まる
     }
 
@@ -216,7 +225,9 @@ class MainActivity : Activity() {
 
         renderCallerName(site == null || site.contacts != null)
 
-        if (Registration.askPermissions) {
+        // 前に出るまで待つ。登録の直後に求めると、Google の画面が結果を PC へ返す前に裏へ回って止まり、PC が完了にならない
+        // (2026-12-24)。Google の画面が閉じれば onResume から来る
+        if (Registration.askPermissions && inFront) {
             Registration.askPermissions = false
             askPermissions(PERMISSION_AFTER_REGISTER)
         }
