@@ -1,0 +1,56 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+// CI だけが置く。無いとき (手元、AlcoholChecker の release.yml が全モジュールを組むとき) は署名せずに組む
+val releaseKeystore = file("release.keystore")
+
+android {
+    namespace = "org.ippoan.employee"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "org.ippoan.employee" // 配った後は変えられない
+        minSdk = 28
+        targetSdk = 34
+        versionCode = System.getenv("EMPLOYEE_VERSION_CODE")?.toInt() ?: 1
+        versionName = "0.1.0"
+    }
+
+    signingConfigs {
+        if (releaseKeystore.exists()) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("RELEASE_STORE_PASSWORD")
+                keyAlias = "alcoholchecker"
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_1_8
+        targetCompatibility = JavaVersion.VERSION_1_8
+    }
+    kotlinOptions {
+        jvmTarget = "1.8"
+    }
+    buildFeatures {
+        viewBinding = true
+    }
+}
+
+dependencies {
+    implementation(project(":phonetenko"))
+    // Chrome からの登録の申し出を受ける (Digital Credentials の保存先になる)
+    implementation("androidx.credentials:credentials:1.7.0-alpha03")
+    implementation("androidx.credentials.registry:registry-provider:1.0.0-alpha05")
+    implementation("androidx.credentials.registry:registry-provider-play-services:1.0.0-alpha05")
+}

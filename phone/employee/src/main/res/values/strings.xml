@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">社員アプリ</string>
+    <string name="guide">登録できます。管理者の PC の画面に出る QR を、携帯のカメラで読んでください</string>
+    <string name="guide_unavailable">この携帯では登録を受け取れません。Google Play 開発者サービスを更新してから、開き直してください (%s)</string>
+    <string name="registered">登録済み</string>
+    <string name="open_settings">設定を開く</string>
+    <string name="unregister">この携帯の登録を消す</string>
+</resources>

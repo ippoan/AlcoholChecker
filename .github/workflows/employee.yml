@@ -1,17 +1,12 @@
 name: 社員アプリ
 
-# 社員アプリ (:employee) の試験と release APK。artifact に置くだけで、配布はしない (配るのは MDM)。
+# 社員アプリ (phone/ の :employee。AlcoholChecker とは別のビルド) の試験と release APK。artifact に置くだけで、配布はしない (配るのは MDM)。
 # AlcoholChecker の release.yml とは別で、GitHub Release・gh-pages・端末への OTA には触れない。
 on:
   pull_request:
     branches: [master]
     paths:
-      - 'employee/**'
-      - 'phonetenko/**'
-      - 'gradle/**'
-      - 'gradle.properties'
-      - 'build.gradle.kts'
-      - 'settings.gradle.kts'
+      - 'phone/**'
       - '.github/workflows/employee.yml'
   workflow_dispatch:
 
@@ -25,6 +20,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: phone
     # fork からの PR には署名の secret が無い
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     steps:
@@ -70,5 +68,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: employee-release-apk
-          path: employee/build/outputs/apk/release/employee-release.apk
+          path: phone/employee/build/outputs/apk/release/employee-release.apk
           if-no-files-found: error
