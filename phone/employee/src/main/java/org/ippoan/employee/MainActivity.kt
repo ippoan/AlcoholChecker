@@ -45,6 +45,7 @@ class MainActivity : Activity() {
             }
         }
         binding.scan.setOnClickListener { scan() }
+        binding.contacts.setOnClickListener { startActivity(Intent(this, ContactsActivity::class.java)) }
         binding.support.setOnClickListener { startActivity(Intent(this, SupportActivity::class.java)) }
         binding.permissionFix.setOnClickListener { askPermissions(PERMISSION_BUTTON) }
         binding.update.setOnClickListener { Update.open(this) }
@@ -169,6 +170,7 @@ class MainActivity : Activity() {
             binding.guide.text = getString(R.string.guide_unavailable, it)
         } ?: binding.guide.setText(R.string.guide)
         binding.card.show(!busy && registered)
+        binding.contacts.show(!busy && registered)
         binding.unregister.show(!busy && registered)
         binding.notice.show(!busy && Registration.notice != null)
         binding.notice.text = Registration.notice

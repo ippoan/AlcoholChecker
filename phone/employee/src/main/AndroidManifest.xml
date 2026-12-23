@@ -32,6 +32,12 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ContactsActivity"
+            android:exported="false"
+            android:label="@string/contacts"
+            android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
+
         <!-- Chrome からの登録の申し出で「社員アプリ」が選ばれると、Google Play 開発者サービスが開く -->
         <activity
             android:name=".ReceiveActivity"

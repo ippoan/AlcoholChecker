@@ -1,0 +1,89 @@
+package org.ippoan.employee
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.ContactsContract
+import org.ippoan.phonetenko.PhoneTenko
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+/** 会社の連絡先 1 人。[loginId] は LINE WORKS のログイン ID (無い人は null) */
+data class Contact(val name: String, val loginId: String?, val phones: List<String>) {
+    /** 名前 (姓と名の間の空白は無くてもよい) か、番号の一部で探す */
+    fun matches(query: String): Boolean {
+        val q = query.filterNot { it.isWhitespace() || it == '-' }
+        return name.filterNot { it.isWhitespace() }.contains(q, ignoreCase = true) || phones.any { it.contains(q) }
+    }
+}
+
+/**
+ * 会社の連絡先。auth-worker の `/device/phone-contacts` が、登録した携帯の署名を毎回確かめて返す。
+ * 携帯には保存しない (登録を消した後・退職した後に残さない)。番号と名前はログに出さない。
+ */
+object Contacts {
+    private const val ENDPOINT = "https://auth.ippoan.org/device/phone-contacts"
+    private const val TIMEOUT_MS = 20_000
+
+    /** 登録が取り消されている */
+    class NotRegistered : IOException("登録が無い")
+
+    /** メインスレッドの外で呼ぶ */
+    @Throws(IOException::class)
+    fun fetch(context: Context): List<Contact> {
+        val proof = PhoneTenko.supportProof(context) ?: throw NotRegistered()
+        val connection = URL(ENDPOINT).openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = TIMEOUT_MS
+            connection.readTimeout = TIMEOUT_MS
+            connection.useCaches = false
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.outputStream.use { it.write(proof.toByteArray()) }
+            when (val status = connection.responseCode) {
+                200 -> return parse(connection.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8))
+                401 -> throw NotRegistered()
+                else -> throw IOException("HTTP $status")
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    internal fun parse(json: String): List<Contact> {
+        val rows = JSONObject(json).getJSONArray("contacts")
+        return (0 until rows.length()).map { i ->
+            val row = rows.getJSONObject(i)
+            val phones = row.getJSONArray("phones")
+            Contact(
+                row.getString("name"),
+                if (row.isNull("login_id")) null else row.getString("login_id"),
+                (0 until phones.length()).map(phones::getString)
+            )
+        }
+    }
+
+    /**
+     * LINE WORKS の 1 対 1 のトークルームを開く App Link
+     * (https://developers.worksmobile.com/jp/docs/applink の「メッセージ送信」。18 = v3.0 以降)。
+     * callbackMainYn=N は、戻ったときに LINE WORKS の最初の画面でなくこのアプリに戻す指定
+     */
+    internal fun talkUrl(loginId: String) = "https://line.worksmobile.com/message/send?version=18&emailList=" +
+        URLEncoder.encode(loginId, "UTF-8") + "&callbackMainYn=N"
+
+    fun talkIntent(loginId: String) = Intent(Intent.ACTION_VIEW, Uri.parse(talkUrl(loginId)))
+
+    /** 携帯の「連絡先に追加」の画面。保存は本人が押すので、電話帳を読み書きする許可は要らない */
+    fun saveIntent(contact: Contact) =
+        Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI).apply {
+            putExtra(ContactsContract.Intents.Insert.NAME, contact.name)
+            val keys = listOf(ContactsContract.Intents.Insert.PHONE, ContactsContract.Intents.Insert.SECONDARY_PHONE)
+            keys.zip(contact.phones).forEach { (key, phone) -> putExtra(key, phone) }
+            // 保存した後、このアプリに戻る
+            putExtra("finishActivityOnSaveCompleted", true)
+        }
+}

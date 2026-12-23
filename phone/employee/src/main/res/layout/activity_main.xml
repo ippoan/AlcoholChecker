@@ -112,6 +112,15 @@
         </LinearLayout>
 
         <Button
+            android:id="@+id/contacts"
+            android:layout_width="match_parent"
+            android:layout_height="112dp"
+            android:layout_marginTop="32dp"
+            android:text="@string/contacts"
+            android:textSize="24sp"
+            android:textStyle="bold" />
+
+        <Button
             android:id="@+id/scan"
             android:layout_width="match_parent"
             android:layout_height="112dp"
