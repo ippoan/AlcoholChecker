@@ -13,6 +13,8 @@ android {
     defaultConfig {
         applicationId = "org.ippoan.employee" // 配った後は変えられない
         minSdk = 28
+        // 携帯はどれも ARM。画面の共有の部品 (WebRTC) が大きいので、x86 の分を入れない
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         targetSdk = 34
         // CI の run_number。組むたびに 1 つ上がり、版の名前も 0.0.1 ずつ上がる (4 回目 = 0.1.1。3 回目までは手で付けていた)
         val build = System.getenv("EMPLOYEE_VERSION_CODE")?.toInt() ?: 1
@@ -51,6 +53,7 @@ android {
 
 dependencies {
     implementation(project(":phonetenko"))
+    implementation(project(":support"))
     // カメラの許可なしで QR を読む (読み取りの画面は Google Play 開発者サービスが出す)
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     // Chrome からの登録の申し出を受ける (Digital Credentials の保存先になる)

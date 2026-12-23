@@ -22,6 +22,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import org.ippoan.employee.databinding.ActivityMainBinding
 import org.ippoan.phonetenko.PhoneTenko
 import org.ippoan.phonetenko.PhoneTenkoProblem
+import org.ippoan.support.SupportActivity
 
 /** 社員証の画面 1 つだけ。点呼はこの画面を開かずに、携帯をかざすか置くだけでできる。 */
 class MainActivity : Activity() {
@@ -42,7 +43,7 @@ class MainActivity : Activity() {
             }
         }
         binding.scan.setOnClickListener { scan() }
-        binding.support.setOnClickListener { openSupport() }
+        binding.support.setOnClickListener { startActivity(Intent(this, SupportActivity::class.java)) }
         IssuanceRegistry.register(this) { Registration.onChange?.invoke() }
     }
 
@@ -92,18 +93,6 @@ class MainActivity : Activity() {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(qr)))
         } catch (e: ActivityNotFoundException) {
             notice("この携帯では登録の画面を開けません。Google Play 開発者サービスを更新してください")
-        }
-    }
-
-    /**
-     * 別アプリの「遠隔サポート」(repo の `remote/`) で画面の共有を始める。画面を操作する強い権限は、社員証の代わりに
-     * 個人の携帯にも入れるこのアプリには持たせない。始める前に、本人の許可を OS が求める。
-     */
-    private fun openSupport() {
-        try {
-            startActivity(Intent(SUPPORT_ACTION).setPackage(SUPPORT_PACKAGE))
-        } catch (e: ActivityNotFoundException) {
-            notice("「遠隔サポート」のアプリが入っていません。システム管理者に連絡してください")
         }
     }
 
@@ -184,7 +173,5 @@ class MainActivity : Activity() {
 
     private companion object {
         const val TAG = "MainActivity"
-        const val SUPPORT_PACKAGE = "org.ippoan.remotesupport"
-        const val SUPPORT_ACTION = "org.ippoan.remotesupport.action.SHARE"
     }
 }

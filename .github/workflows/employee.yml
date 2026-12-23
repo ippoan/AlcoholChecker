@@ -36,7 +36,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Unit tests
-        run: ./gradlew :phonetenko:testReleaseUnitTest
+        run: ./gradlew :phonetenko:testReleaseUnitTest :support:testReleaseUnitTest
 
       - name: Decode keystore
         env:

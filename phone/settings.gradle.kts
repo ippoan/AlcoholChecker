@@ -17,3 +17,5 @@ dependencyResolutionManagement {
 rootProject.name = "phone"
 include(":phonetenko")
 include(":employee")
+// 「サポートを受ける」(画面の共有と遠隔の操作)
+include(":support")
