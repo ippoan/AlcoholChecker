@@ -15,6 +15,10 @@
     <string name="contacts">連絡先</string>
     <string name="contacts_search">名前・よみがな・電話番号で探す</string>
     <string name="contacts_loading">読んでいます…</string>
+    <string name="contacts_refresh">今すぐ更新</string>
+    <string name="contacts_refreshing">確かめています…</string>
+    <string name="contacts_updated">新しい連絡先に入れ替えました</string>
+    <string name="contacts_latest">最新です</string>
     <string name="contacts_none">見つかりません</string>
     <string name="contacts_failed">連絡先を読めませんでした。通信を確かめて、もう一度お試しください</string>
     <string name="contacts_not_registered">この携帯の登録が取り消されています。キオスクの「携帯の登録」でもう一度登録してください</string>

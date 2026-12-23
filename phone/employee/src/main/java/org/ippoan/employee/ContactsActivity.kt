@@ -55,6 +55,7 @@ class ContactsActivity : Activity() {
         setContentView(binding.root)
         binding.back.setOnClickListener { finish() }
         binding.retry.setOnClickListener { load() }
+        binding.refresh.setOnClickListener { load(byHand = true) }
         binding.list.adapter = rows
         binding.search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -83,16 +84,24 @@ class ContactsActivity : Activity() {
         ) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
     }
 
-    /** 控えがあればすぐ出し、サーバーには裏で確かめる。変わっていたら一覧を入れ替える */
-    private fun load() {
-        message(R.string.contacts_loading, retry = false)
+    /**
+     * 控えがあればすぐ出し、サーバーには裏で確かめる。変わっていたら一覧を入れ替える。
+     * @param byHand 「今すぐ更新」から。一覧は出したまま、結果を必ず知らせる
+     */
+    private fun load(byHand: Boolean = false) {
+        binding.refresh.isEnabled = false
+        binding.refresh.setText(R.string.contacts_refreshing)
+        if (all.isEmpty()) message(R.string.contacts_loading, retry = false)
         thread {
             if (all.isEmpty()) Contacts.saved(this)?.let(::show)
             val result = runCatching { Contacts.sync(this) }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
+                binding.refresh.isEnabled = true
+                binding.refresh.setText(R.string.contacts_refresh)
                 result.onSuccess {
                     if (it != null) show(it)
+                    if (byHand) toast(if (it != null) R.string.contacts_updated else R.string.contacts_latest)
                 }.onFailure {
                     // 中身は出さない (応答に名前と番号が入りうる)
                     Log.w("ContactsActivity", "連絡先を読めない (${it.javaClass.simpleName})")
@@ -102,7 +111,8 @@ class ContactsActivity : Activity() {
                         rows.notifyDataSetChanged()
                         message(R.string.contacts_not_registered, retry = false)
                     } else if (all.isEmpty()) message(R.string.contacts_failed, retry = true)
-                    // 控えを出せているときは、読めなかったことを一覧の邪魔にしない
+                    // 控えを出せているときは、自分で押したときだけ知らせる
+                    else if (byHand) toast(R.string.contacts_failed)
                 }
             }
         }
@@ -142,7 +152,9 @@ class ContactsActivity : Activity() {
         try {
             startActivity(intent)
         } catch (e: ActivityNotFoundException) {
-            Toast.makeText(this, failed, Toast.LENGTH_LONG).show()
+            toast(failed)
         }
     }
+
+    private fun toast(text: Int) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 }
