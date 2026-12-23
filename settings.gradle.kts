@@ -22,3 +22,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "AlcoholChecker"
 include(":app")
+
+// 会社の携帯の画面を、システム管理者が遠隔で見て操作するアプリ。AlcoholChecker (:app) からは使わない
+include(":remote")
