@@ -2,12 +2,16 @@ package org.ippoan.support
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Point
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.MediaStore
+import android.util.Log
 import android.view.Gravity
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -67,7 +71,19 @@ class RemoteInputService : AccessibilityService() {
                 "home" -> performGlobalAction(GLOBAL_ACTION_HOME)
                 "recents" -> performGlobalAction(GLOBAL_ACTION_RECENTS)
                 "notifications" -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+                "camera" -> openCamera()
             }
+        }
+    }
+
+    /** 携帯のカメラのアプリを開く (裏から画面を開けるのは、ユーザー補助がオンの間だけ) */
+    private fun openCamera() {
+        try {
+            startActivity(
+                Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (e: ActivityNotFoundException) {
+            Log.w("RemoteInputService", "カメラのアプリが無い")
         }
     }
 

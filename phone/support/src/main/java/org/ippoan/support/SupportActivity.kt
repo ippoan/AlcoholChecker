@@ -156,7 +156,12 @@ class SupportActivity : Activity() {
         val canControl = RemoteInputService.instance != null
         binding.input.show(registered)
         binding.input.text = if (canControl) "管理者の操作: できます (共有している間だけ)"
-        else "管理者の操作: まだできません。設定の「ユーザー補助」で「${applicationInfo.loadLabel(packageManager)}」をオンにしてください"
+        else "管理者の操作: まだできません。設定の「ユーザー補助」で「${applicationInfo.loadLabel(packageManager)}」をオンにしてください" +
+            // Play を通さずに入れたアプリは、OS が初めはオンにさせない (Android 13 から)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                "\n\n「アクセスを拒否されました」と出たら: アプリのアイコンを長押し →「アプリ情報」→ 右上の「︙」→" +
+                    "「制限付き設定を許可」を押してから、もう一度オンにしてください"
+            } else ""
         binding.inputSettings.show(registered && !canControl)
     }
 
