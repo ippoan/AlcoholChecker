@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="back">← 戻る</string>
     <string name="support_title">サポートを受ける</string>
     <string name="accessibility_description">「サポートを受ける」で画面を共有している間だけ、システム管理者がこの携帯を操作できるようにします。共有していない間は何もしません。</string>
     <string name="register">サポートを使えるようにする</string>

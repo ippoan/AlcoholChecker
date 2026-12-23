@@ -35,6 +35,11 @@ class SupportActivity : Activity() {
         super.onCreate(savedInstanceState)
         binding = ActivitySupportBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        // 共有は ShareService が続けるので、戻っても止まらない。通知から開いたときは下に画面が無いので、最初の画面を開く
+        binding.back.setOnClickListener {
+            if (isTaskRoot) packageManager.getLaunchIntentForPackage(packageName)?.let(::startActivity)
+            finish()
+        }
         binding.action.setOnClickListener {
             when {
                 ShareService.isSharing -> ShareService.stop(this)
