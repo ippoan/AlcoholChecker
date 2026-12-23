@@ -53,9 +53,11 @@ class ReceiveActivity : Activity() {
         setResult(RESULT_OK, Intent().also {
             PendingIntentHandler.setCreateCredentialResponse(it, CreateDigitalCredentialResponse(response.toString()))
         })
+        // ここで自分の画面を前に出さない。MainActivity は singleTask なので、「登録用カメラ起動」から来たときに上に重なっている
+        // Google の画面まで閉じ、Chrome へ登録の結果が届かない (2026-12-23: 登録は済んだのに PC は「登録できませんでした」)。
+        // 社員証は、本人が社員アプリに戻ったときに出る
+        Toast.makeText(this, "登録しました", Toast.LENGTH_LONG).show()
         finish()
-        // 社員証を見せ、Bluetooth の許可を求める
-        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun fail(message: String?, exception: CreateCredentialException) {

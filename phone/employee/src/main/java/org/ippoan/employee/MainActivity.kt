@@ -90,7 +90,8 @@ class MainActivity : Activity() {
         // Chrome が別の端末とつなぐときの QR だけを開く (ほかの URL は開かない)
         if (!qr.startsWith("FIDO:/")) return notice("登録の QR ではありません。キオスクの「携帯の登録」で出る QR を読んでください")
         try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(qr)))
+            // 登録の画面を、このアプリの画面の上に重ねない (このアプリに戻ったときに閉じられないように)
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(qr)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: ActivityNotFoundException) {
             notice("この携帯では登録の画面を開けません。Google Play 開発者サービスを更新してください")
         }
