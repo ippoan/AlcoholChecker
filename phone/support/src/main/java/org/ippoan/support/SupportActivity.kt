@@ -137,7 +137,7 @@ class SupportActivity : Activity() {
         val registered = Account.isRegistered(this)
         val state = when {
             code != null -> "システム管理者に、この確認コードを伝えてください。承認されると自動で進みます"
-            !registered -> "はじめに 1 回だけ、システム管理者の承認が要ります"
+            !registered -> "この携帯はまだ登録されていません。キオスクの「携帯の登録」で登録すると、そのまま使えます。登録できないときは、下のボタンでシステム管理者の承認を受けてください"
             sharing && ShareService.isWatched -> "管理者がこの画面を見ています"
             sharing -> "共有しています。管理者を待っています"
             else -> "使えます。下のボタンを押すと、この画面をシステム管理者に見せます"

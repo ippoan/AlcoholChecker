@@ -12,6 +12,7 @@ internal object PhoneTenkoProtocol {
 
     private val ANSWER_PURPOSE = "alc-phone-tenko-v1".toByteArray(Charsets.US_ASCII)
     private const val UNREGISTER_PURPOSE = "alc-phone-unregister-v1"
+    private const val SUPPORT_PURPOSE = "alc-phone-support-v1"
 
     /** 呼びに載っている値。形が違えば null。 */
     fun parseCall(data: ByteArray?): ByteArray? {
@@ -35,4 +36,8 @@ internal object PhoneTenkoProtocol {
     /** 本人の削除の署名 (全 32 バイト)。 */
     fun unregisterMac(tenantId: String, phoneId: String, hmac: (ByteArray) -> ByteArray): ByteArray =
         hmac((UNREGISTER_PURPOSE + tenantId + phoneId).toByteArray(Charsets.US_ASCII))
+
+    /** サポートを受けるときの署名 (全 32 バイト)。[at] は unix 秒。 */
+    fun supportMac(tenantId: String, phoneId: String, at: Long, hmac: (ByteArray) -> ByteArray): ByteArray =
+        hmac((SUPPORT_PURPOSE + tenantId + phoneId + at).toByteArray(Charsets.US_ASCII))
 }

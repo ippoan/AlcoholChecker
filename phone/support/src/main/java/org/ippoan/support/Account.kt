@@ -9,6 +9,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.ippoan.phonetenko.PhoneTenko
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
@@ -21,7 +22,8 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * この携帯の登録と、共有のたびに取る短い鍵。口は auth-worker の `/device/pair/start`・`/device/pair/token`・
+ * 共有のたびに取る短い鍵。社員証の代わりに登録した携帯は、その登録だけで取れる (`/device/phone-support-token`)。
+ * まだ登録していない携帯は、管理者の承認を 1 回受ける。口は auth-worker の `/device/pair/start`・`/device/pair/token`・
  * `/device/token` (管理者が確認コードを承認すると、この携帯だけの鍵が 1 回だけ渡る)。
  * 通信する関数はメインスレッドの外で呼ぶ。鍵・コードはログに出さない。
  */
@@ -44,7 +46,9 @@ object Account {
 
     enum class PairResult { PENDING, APPROVED, EXPIRED }
 
-    fun isRegistered(context: Context): Boolean = prefs(context).contains("credential")
+    /** 承認なしで共有を始められるか */
+    fun isRegistered(context: Context): Boolean =
+        PhoneTenko.isRegistered(context) || prefs(context).contains("credential")
 
     @Throws(IOException::class)
     fun startPairing(): Pairing {
@@ -75,9 +79,14 @@ object Account {
         }
     }
 
-    /** 共有の部屋に入るための鍵 (1 時間)。登録が消されていたら、この携帯の登録も消して null。 */
+    /** 共有の部屋に入るための鍵 (1 時間)。登録も承認も取り消されていたら null。 */
     @Throws(IOException::class, GeneralSecurityException::class)
     fun shareToken(context: Context): String? {
+        PhoneTenko.supportProof(context)?.let { proof ->
+            val (status, json) = post("/device/phone-support-token", JSONObject(proof))
+            if (status == 200) return json.getString("access_token")
+            if (status != 401) throw IOException("support-token HTTP $status")
+        }
         val stored = prefs(context).getString("credential", null) ?: return null
         val (status, json) = post("/device/token", JSONObject(decrypt(stored)))
         if (status == 401) {

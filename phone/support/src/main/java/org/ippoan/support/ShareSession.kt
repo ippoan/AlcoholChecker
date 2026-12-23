@@ -154,7 +154,7 @@ class ShareSession(
                 return@thread
             }
             post {
-                if (token == null) listener.onEnd("この携帯の承認が取り消されています。もう一度承認を受けてください")
+                if (token == null) listener.onEnd("この携帯の登録が取り消されています。キオスクの「携帯の登録」でもう一度登録してください")
                 else open(token)
             }
         }

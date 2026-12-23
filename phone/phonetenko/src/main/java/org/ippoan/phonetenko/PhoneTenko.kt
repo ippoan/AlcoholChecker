@@ -25,7 +25,9 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Base64
 import android.util.Log
+import org.json.JSONObject
 import kotlin.concurrent.thread
 
 /** 使えない理由と、直しに行く設定の画面 (無ければ null)。 */
@@ -67,6 +69,19 @@ object PhoneTenko {
         private set
 
     fun isRegistered(context: Context): Boolean = PhoneTenkoStore.load(context) != null
+
+    /**
+     * 登録した本人の携帯だと示す JSON (サポートを受けるとき、auth-worker の `/device/phone-support-token` へ送る)。
+     * 登録が無ければ null。Keystore を使うので、メインスレッドの外で呼ぶ。
+     */
+    fun supportProof(context: Context): String? {
+        val registration = PhoneTenkoStore.load(context) ?: return null
+        val at = System.currentTimeMillis() / 1000
+        val mac = PhoneTenkoProtocol.supportMac(registration.tenantId, registration.phoneId, at, registration::hmac)
+        return JSONObject()
+            .put("tenant_id", registration.tenantId).put("phone_id", registration.phoneId)
+            .put("at", at).put("mac", Base64.encodeToString(mac, Base64.NO_WRAP)).toString()
+    }
 
     @SuppressLint("InlinedApi")
     fun missingPermissions(context: Context): List<String> {

@@ -23,6 +23,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":phonetenko"))
     implementation("io.github.webrtc-sdk:android:125.6422.07")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("junit:junit:4.13.2")
