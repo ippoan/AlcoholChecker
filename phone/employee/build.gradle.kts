@@ -14,8 +14,10 @@ android {
         applicationId = "org.ippoan.employee" // 配った後は変えられない
         minSdk = 28
         targetSdk = 34
-        versionCode = System.getenv("EMPLOYEE_VERSION_CODE")?.toInt() ?: 1
-        versionName = "1.0.1"
+        // CI の run_number。組むたびに 1 つ上がり、版の名前も 0.0.1 ずつ上がる (4 回目 = 0.1.1。3 回目までは手で付けていた)
+        val build = System.getenv("EMPLOYEE_VERSION_CODE")?.toInt() ?: 1
+        versionCode = build
+        versionName = "0.1.${(build - 3).coerceAtLeast(0)}"
     }
 
     signingConfigs {
