@@ -21,7 +21,7 @@ import kotlin.concurrent.thread
  */
 object Update {
     private const val TAG = "Update"
-    private const val BASE_URL = "https://github.com/ippoan/AlcoholChecker/releases/download/employee-latest"
+    private const val RELEASES = "https://github.com/ippoan/AlcoholChecker/releases/download"
     private const val PLAY_STORE = "com.android.vending"
     private const val TIMEOUT_MS = 10_000
 
@@ -60,15 +60,19 @@ object Update {
     }
 
     /** APK を開く。落とし終わると、入れるかを OS が聞く */
-    fun open(context: Context) =
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$BASE_URL/employee-release.apk")))
+    fun open(context: Context) {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl(available ?: return))))
+    }
+
+    /** 版ごとの置き場の APK。employee-latest の APK は、次の版に差し替えている間 404 になる */
+    internal fun apkUrl(version: String) = "$RELEASES/employee-v$version/employee-release.apk"
 
     /** `{"version_code": 11, "version_name": "0.1.8"}` が、いまの版より新しければその名前 */
     internal fun newer(json: String, current: Long): String? =
         JSONObject(json).run { getString("version_name").takeIf { getLong("version_code") > current } }
 
     private fun fetch(): String {
-        val connection = URL("$BASE_URL/version.json").openConnection() as HttpURLConnection
+        val connection = URL("$RELEASES/employee-latest/version.json").openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = TIMEOUT_MS
             connection.readTimeout = TIMEOUT_MS
