@@ -27,7 +27,7 @@
     <string name="caller_no_notification">着信の名前: 通知が切れているので出ません</string>
     <string name="caller_on">着信の名前: 出ます</string>
     <string name="caller_use">使う</string>
-    <string name="caller_change">設定を変える</string>
+    <string name="caller_change">着信の名前の設定を変える</string>
     <string name="caller_channel">着信の名前</string>
     <string name="caller_title">%s さんからの電話</string>
     <string name="contact_no_phone">電話番号なし</string>

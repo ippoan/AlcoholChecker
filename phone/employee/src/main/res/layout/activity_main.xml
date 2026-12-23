@@ -11,16 +11,6 @@
         android:orientation="vertical"
         android:padding="24dp">
 
-        <!-- 着信の名前を使っている間だけ。変える・やめるときに開く -->
-        <Button
-            android:id="@+id/callerChange"
-            style="?android:attr/borderlessButtonStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="48dp"
-            android:layout_gravity="end"
-            android:text="@string/caller_change"
-            android:visibility="gone" />
-
         <!-- 「付近のデバイス」の許可が無い間、出し続ける -->
         <LinearLayout
             android:id="@+id/permission"
@@ -120,13 +110,30 @@
                 android:layout_height="wrap_content"
                 android:text="@string/open_settings" />
 
-            <TextView
-                android:id="@+id/caller"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:textColor="@android:color/white"
-                android:textSize="16sp" />
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:id="@+id/caller"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textColor="@android:color/white"
+                    android:textSize="16sp" />
+
+                <!-- 使っている間だけ。やめるときに開く -->
+                <ImageButton
+                    android:id="@+id/callerChange"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/caller_change"
+                    android:src="@drawable/ic_settings"
+                    android:visibility="gone" />
+            </LinearLayout>
 
             <Button
                 android:id="@+id/callerFix"

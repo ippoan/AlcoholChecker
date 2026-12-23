@@ -205,7 +205,7 @@ class MainActivity : Activity() {
         }
     }
 
-    /** 着信のときに社員の名前を出す設定。使えるまでは社員証の欄の「使う」、使えたら右上の「設定を変える」(やめるとき) */
+    /** 着信のときに社員の名前を出す設定。使えるまでは社員証の欄の「使う」、使えたら行の横の歯車 (やめるとき) */
     private fun renderCallerName() {
         val available = CallerNameService.isAvailable(this)
         val chosen = CallerNameService.isChosen(this)
