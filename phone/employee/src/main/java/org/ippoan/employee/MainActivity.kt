@@ -53,7 +53,14 @@ class MainActivity : Activity() {
         }
         binding.support.setOnClickListener { startActivity(Intent(this, SupportActivity::class.java)) }
         binding.permissionFix.setOnClickListener { askPermissions(PERMISSION_BUTTON) }
-        binding.update.setOnClickListener { Update.open(this) }
+        binding.update.setOnClickListener {
+            if (Update.available != null) Update.open(this)
+            else Update.check(this) {
+                Registration.onChange?.invoke()
+                // 結果は画面の下にも出るが、押した所からは見えないことがある
+                if (!Update.checking) Update.status?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
+            }
+        }
         IssuanceRegistry.register(this) { Registration.onChange?.invoke() }
     }
 
@@ -167,8 +174,14 @@ class MainActivity : Activity() {
         binding.permission.show(registered && PhoneTenko.missingPermissions(this).isNotEmpty())
         binding.version.text =
             listOfNotNull(getString(R.string.version, Update.versionName(this)), Update.status).joinToString("\n")
-        binding.update.show(Update.available != null)
-        binding.update.text = getString(R.string.update, Update.available)
+        // いつも出しておく。新しい版が見つかれば、同じボタンが「更新する」になる
+        binding.update.show(Update.isUsed(this))
+        binding.update.isEnabled = !Update.checking
+        binding.update.text = when {
+            Update.checking -> getString(R.string.update_checking)
+            Update.available != null -> getString(R.string.update, Update.available)
+            else -> getString(R.string.update_check)
+        }
         binding.guide.show(!busy && !registered)
         binding.scan.isEnabled = !busy && IssuanceRegistry.failed == null
         IssuanceRegistry.failed?.let {

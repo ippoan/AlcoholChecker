@@ -3,6 +3,8 @@
     <string name="app_name">社員アプリ</string>
     <string name="guide">登録できます。キオスクの「携帯の登録」で QR を出し、「登録用カメラ起動」で読んでください</string>
     <string name="update">更新する (%s)</string>
+    <string name="update_check">更新を確認</string>
+    <string name="update_checking">確かめています…</string>
     <string name="version">版 %s</string>
     <string name="scan">登録用カメラ起動</string>
     <string name="support">サポートを受ける</string>

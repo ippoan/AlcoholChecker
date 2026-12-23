@@ -36,9 +36,18 @@ object Update {
     fun versionName(context: Context): String =
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
 
+    /** 調べている途中か */
+    var checking = false
+        private set
+
+    /** この携帯で、アプリが自分で更新を案内するか (Play から入れた物は Play が更新する) */
+    fun isUsed(context: Context) = installer(context) != PLAY_STORE
+
     fun check(context: Context, onDone: () -> Unit) {
         val c = context.applicationContext
-        if (installer(c) == PLAY_STORE) return
+        if (!isUsed(c) || checking) return
+        checking = true
+        onDone()
         thread {
             val found = try {
                 Result.success(newer(fetch(), c.packageManager.getPackageInfo(c.packageName, 0).longVersionCode))
@@ -47,6 +56,7 @@ object Update {
                 Result.failure(e)
             }
             Handler(Looper.getMainLooper()).post {
+                checking = false
                 // 調べられなかったときは、前に見つけた分を消さない
                 found.onSuccess { available = it }
                 status = when {
