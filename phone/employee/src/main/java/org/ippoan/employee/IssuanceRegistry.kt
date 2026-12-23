@@ -56,7 +56,7 @@ object IssuanceRegistry {
         val json = JSONObject()
             .put("display", JSONObject()
                 .put("title", title)
-                .put("subtitle", "この携帯を点呼に使えるようにします")
+                .put("subtitle", "この携帯を社員証の代わりに使えるようにします")
                 .put("icon", JSONObject().put("start", 4).put("length", icon.size)))
             .put("capabilities", JSONObject().put(PhoneTenkoOffer.ISSUER, JSONObject()))
         val offset = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(4 + icon.size).array()

@@ -5,7 +5,7 @@
     <string name="scan">登録用カメラ起動</string>
     <string name="support">サポートを受ける</string>
     <string name="guide_unavailable">この携帯では登録を受け取れません。Google Play 開発者サービスを更新してから、開き直してください (%s)</string>
-    <string name="registered">登録済み</string>
+    <string name="registered">社員証</string>
     <string name="open_settings">設定を開く</string>
     <string name="unregister">この携帯の登録を消す</string>
 </resources>

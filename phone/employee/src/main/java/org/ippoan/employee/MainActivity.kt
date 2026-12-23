@@ -37,7 +37,7 @@ class MainActivity : Activity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         binding.unregister.setOnClickListener {
-            confirm("この携帯の登録を消しますか", "消すと、この携帯では点呼できなくなります", "消す") {
+            confirm("この携帯の登録を消しますか", "消すと、この携帯を社員証の代わりに使えなくなります", "消す") {
                 Registration.unregister(this)
             }
         }
@@ -96,8 +96,8 @@ class MainActivity : Activity() {
     }
 
     /**
-     * 別アプリの「遠隔サポート」(repo の `remote/`) で画面の共有を始める。画面を操作する強い権限は、点呼の鍵を持つ
-     * このアプリには入れない。始める前に、本人の許可を OS が求める。
+     * 別アプリの「遠隔サポート」(repo の `remote/`) で画面の共有を始める。画面を操作する強い権限は、社員証の代わりに
+     * 個人の携帯にも入れるこのアプリには持たせない。始める前に、本人の許可を OS が求める。
      */
     private fun openSupport() {
         try {
