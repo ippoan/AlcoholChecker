@@ -26,6 +26,11 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- 社員アプリの「サポートを受ける」。始める前に、本人の許可を OS が必ず求める -->
+            <intent-filter>
+                <action android:name="org.ippoan.remotesupport.action.SHARE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <service

@@ -14,8 +14,10 @@ android {
         applicationId = "org.ippoan.remotesupport" // 配った後は変えられない
         minSdk = 28
         targetSdk = 34
-        versionCode = System.getenv("REMOTE_VERSION_CODE")?.toInt() ?: 1
-        versionName = "0.1.0"
+        // CI の run_number。組むたびに 1 つ上がり、版の名前も 0.0.1 ずつ上がる (1 回目 = 0.1.0)
+        val build = System.getenv("REMOTE_VERSION_CODE")?.toInt() ?: 1
+        versionCode = build
+        versionName = "0.1.${build - 1}"
         // 会社の携帯はどれも ARM。x86 の分だけ APK が大きくなるのを防ぐ
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }

@@ -21,6 +21,7 @@ class MainActivity : Activity() {
     private companion object {
         const val TAG = "MainActivity"
         const val REQUEST_SCREEN = 1
+        const val ACTION_SHARE = "org.ippoan.remotesupport.action.SHARE"
         const val POLL_RETRY_MS = 5_000L
     }
 
@@ -52,6 +53,17 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+        else if (savedInstanceState == null) shareIfAsked(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        shareIfAsked(intent)
+    }
+
+    /** 社員アプリの「サポートを受ける」から開かれた。登録済みなら、そのまま共有の許可を求める */
+    private fun shareIfAsked(intent: Intent) {
+        if (intent.action == ACTION_SHARE && Account.isRegistered(this) && !ShareService.isSharing) requestScreen()
     }
 
     override fun onStart() {
