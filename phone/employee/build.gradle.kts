@@ -11,7 +11,9 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "org.ippoan.employee" // 配った後は変えられない
+        // 配った後は変えられない。この ID は公開用に取っておき、会社用 (Play の限定公開。後から一般公開にできず、消しても ID は
+        // 使い回せない) は CI が別の ID を渡して組む
+        applicationId = System.getenv("EMPLOYEE_APPLICATION_ID") ?: "org.ippoan.employee"
         minSdk = 28
         // 携帯はどれも ARM。画面の共有の部品 (WebRTC) が大きいので、x86 の分を入れない
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }

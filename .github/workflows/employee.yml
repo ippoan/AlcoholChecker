@@ -68,3 +68,25 @@ jobs:
           name: employee-release-apk
           path: phone/employee/build/outputs/apk/release/employee-release.apk
           if-no-files-found: error
+
+      # 会社の管理ツールから配る分 (Play の限定公開)。中身は上と同じで、ID だけが違う
+      - name: Build company APK
+        env:
+          EMPLOYEE_APPLICATION_ID: org.ippoan.employee.company
+          EMPLOYEE_VERSION_CODE: ${{ github.run_number }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ./gradlew :employee:assembleRelease
+          APK=employee/build/outputs/apk/release/employee-release.apk
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          "$TOOLS/apksigner" verify "$APK"
+          BADGING=$("$TOOLS/aapt2" dump badging "$APK")
+          grep -q "^package: name='$EMPLOYEE_APPLICATION_ID' " <<<"$BADGING"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: employee-company-apk
+          path: phone/employee/build/outputs/apk/release/employee-release.apk
+          if-no-files-found: error
