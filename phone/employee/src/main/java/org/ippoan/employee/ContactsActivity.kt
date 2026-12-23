@@ -1,6 +1,7 @@
 package org.ippoan.employee
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
@@ -30,11 +31,15 @@ class ContactsActivity : Activity() {
                 ?: RowContactBinding.inflate(layoutInflater, parent, false)
             val contact = shown[position]
             row.name.text = contact.name
+            row.kana.text = contact.kana
+            row.kana.visibility = if (contact.kana == null) View.GONE else View.VISIBLE
             row.phones.text = contact.phones.joinToString("  ").ifEmpty { getString(R.string.contact_no_phone) }
             row.talk.isEnabled = contact.loginId != null
             row.talk.setOnClickListener {
                 contact.loginId?.let { open(Contacts.talkIntent(it), R.string.contact_no_lineworks) }
             }
+            row.dial.isEnabled = contact.phones.isNotEmpty()
+            row.dial.setOnClickListener { dial(contact) }
             row.save.isEnabled = contact.phones.isNotEmpty()
             row.save.setOnClickListener { open(Contacts.saveIntent(contact), R.string.contact_no_phonebook) }
             return row.root
@@ -88,6 +93,16 @@ class ContactsActivity : Activity() {
         binding.message.setText(text)
         binding.message.visibility = View.VISIBLE
         binding.retry.visibility = if (retry) View.VISIBLE else View.GONE
+    }
+
+    /** 番号が 2 つある人は、どちらにかけるかを選んでもらう */
+    private fun dial(contact: Contact) {
+        val call = { phone: String -> open(Contacts.dialIntent(phone), R.string.contact_no_dialer) }
+        if (contact.phones.size == 1) return call(contact.phones[0])
+        AlertDialog.Builder(this)
+            .setTitle(contact.name)
+            .setItems(contact.phones.toTypedArray()) { _, i -> call(contact.phones[i]) }
+            .show()
     }
 
     private fun open(intent: Intent, failed: Int) {

@@ -11,12 +11,18 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-/** 会社の連絡先 1 人。[loginId] は LINE WORKS のログイン ID (無い人は null) */
-data class Contact(val name: String, val loginId: String?, val phones: List<String>) {
-    /** 名前 (姓と名の間の空白は無くてもよい) か、番号の一部で探す */
+/** 会社の連絡先 1 人。[kana] はフリガナ、[loginId] は LINE WORKS のログイン ID (どちらも無い人は null) */
+data class Contact(val name: String, val kana: String?, val loginId: String?, val phones: List<String>) {
+    /** 名前・フリガナ (ひらがなでもよい。姓と名の間の空白は無くてもよい) か、番号の一部で探す */
     fun matches(query: String): Boolean {
-        val q = query.filterNot { it.isWhitespace() || it == '-' }
-        return name.filterNot { it.isWhitespace() }.contains(q, ignoreCase = true) || phones.any { it.contains(q) }
+        val q = plain(query).filterNot { it == '-' }
+        return plain(name).contains(q) || kana?.let { plain(it).contains(q) } == true || phones.any { it.contains(q) }
+    }
+
+    private companion object {
+        /** 空白を落とし、ひらがなをカタカナに、英字を小文字に揃える */
+        fun plain(text: String) = text.filterNot { it.isWhitespace() }.lowercase()
+            .map { if (it in 'ぁ'..'ゖ') it + ('ァ' - 'ぁ') else it }.joinToString("")
     }
 }
 
@@ -27,6 +33,9 @@ data class Contact(val name: String, val loginId: String?, val phones: List<Stri
 object Contacts {
     private const val ENDPOINT = "https://auth.ippoan.org/device/phone-contacts"
     private const val TIMEOUT_MS = 20_000
+
+    /** LINE WORKS のアプリ (https://line.worksmobile.com/.well-known/assetlinks.json にある日本向けの物) */
+    private const val LINE_WORKS = "com.gworks.oneapp.works"
 
     /** 登録が取り消されている */
     class NotRegistered : IOException("登録が無い")
@@ -61,6 +70,7 @@ object Contacts {
             val phones = row.getJSONArray("phones")
             Contact(
                 row.getString("name"),
+                if (row.isNull("kana")) null else row.getString("kana"),
                 if (row.isNull("login_id")) null else row.getString("login_id"),
                 (0 until phones.length()).map(phones::getString)
             )
@@ -75,12 +85,18 @@ object Contacts {
     internal fun talkUrl(loginId: String) = "https://line.worksmobile.com/message/send?version=18&emailList=" +
         URLEncoder.encode(loginId, "UTF-8") + "&callbackMainYn=N"
 
-    fun talkIntent(loginId: String) = Intent(Intent.ACTION_VIEW, Uri.parse(talkUrl(loginId)))
+    /** アプリを名指しする。名指ししないと、携帯の「対応リンク」の設定しだいでブラウザが開き、案内のページで止まる */
+    fun talkIntent(loginId: String): Intent =
+        Intent(Intent.ACTION_VIEW, Uri.parse(talkUrl(loginId))).setPackage(LINE_WORKS)
+
+    /** 番号を入れた電話のアプリを開く。発信は本人が押すので、電話をかける許可は要らず、押し間違いでもかからない */
+    fun dialIntent(phone: String) = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null))
 
     /** 携帯の「連絡先に追加」の画面。保存は本人が押すので、電話帳を読み書きする許可は要らない */
     fun saveIntent(contact: Contact) =
         Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI).apply {
             putExtra(ContactsContract.Intents.Insert.NAME, contact.name)
+            contact.kana?.let { putExtra(ContactsContract.Intents.Insert.PHONETIC_NAME, it) }
             val keys = listOf(ContactsContract.Intents.Insert.PHONE, ContactsContract.Intents.Insert.SECONDARY_PHONE)
             keys.zip(contact.phones).forEach { (key, phone) -> putExtra(key, phone) }
             // 保存した後、このアプリに戻る
