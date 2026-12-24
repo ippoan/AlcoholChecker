@@ -55,7 +55,8 @@ jobs:
           EMPLOYEE_VERSION_CODE: ${{ github.run_number }}
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: ./gradlew :employee:assembleRelease
+        # 一般の Play ストアに出すのは AAB (新しい公開アプリは APK では出せない)。ID は org.ippoan.employee
+        run: ./gradlew :employee:assembleRelease :employee:bundleRelease
 
       # 依存が足した許可も含む、出来上がった APK の中身を見えるようにする
       - name: Inspect APK
@@ -76,6 +77,12 @@ jobs:
         with:
           name: employee-release-apk
           path: phone/employee/build/outputs/apk/release/employee-release.apk
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: employee-public-aab
+          path: phone/employee/build/outputs/bundle/release/employee-release.aab
           if-no-files-found: error
 
       # 会社の管理ツールから配る分 (Play の限定公開)。中身は上と同じで、ID だけが違う
