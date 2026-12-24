@@ -6,7 +6,7 @@
 
 公開用は org.ippoan.employee、会社用は org.ippoan.employee.ohishi (Play の限定公開)。中身は同じで、ID と名前だけが違う。
 
-どちらも、環境変数 RELEASE_NOTES の文 (日本語、500 文字まで) を Play の「新機能」に付ける。
+release は、環境変数 RELEASE_NOTES の文 (日本語、500 文字まで) を Play の「新機能」に付ける。
 鍵は環境変数 PLAY_TOKEN (短い時間だけ使える access token)。ログには出さない。
 """
 import json
@@ -44,9 +44,9 @@ def send(edit, port, file, kind):
         return call("POST", f"/upload{edit}/{port}?uploadType=media", raw=f.read(), kind=kind)["versionCode"]
 
 
-def put_out(edit, track, code, notes):
+def put_out(edit, track, code, **extra):
     call("PUT", f"{edit}/tracks/{track}", {
-        "track": track, "releases": [{"versionCodes": [str(code)], "status": "completed", "releaseNotes": notes}],
+        "track": track, "releases": [{"versionCodes": [str(code)], "status": "completed", **extra}],
     })
     call("POST", f"{edit}:commit")
 
@@ -73,10 +73,9 @@ def release_notes():
 
 def upload(file, track):
     check_test_track(track)
-    notes = release_notes()
     edit = open_edit(PUBLIC)
     code = send(edit, "bundles", file, "application/octet-stream")
-    put_out(edit, track, code, notes)
+    put_out(edit, track, code)
     print(f"{PUBLIC}: {track} に versionCode {code} を出した")
 
 
@@ -94,7 +93,7 @@ def release(code, file, public_track):
     sent = send(edit, "apks", file, "application/vnd.android.package-archive")
     if sent != code:
         sys.exit(f"APK の versionCode が {sent} で、{code} ではない")
-    put_out(edit, "production", code, notes)
+    put_out(edit, "production", code, releaseNotes=notes)
     print(f"{COMPANY}: 製品版に versionCode {code} を出した (前は {now})")
 
 
