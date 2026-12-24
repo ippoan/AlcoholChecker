@@ -38,4 +38,4 @@ jobs:
           PLAY_TOKEN: ${{ steps.google.outputs.access_token }}
           TRACK: ${{ vars.PLAY_TEST_TRACK }}
           VERSION_CODE: ${{ inputs.version_code }}
-        run: python3 phone/ci/play.py promote "$TRACK" "$VERSION_CODE" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: python3 phone/ci/play.py promote org.ippoan.employee.ohishi "$TRACK" "$VERSION_CODE" | tee -a "$GITHUB_STEP_SUMMARY"
