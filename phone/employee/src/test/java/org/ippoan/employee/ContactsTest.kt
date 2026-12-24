@@ -21,6 +21,14 @@ class ContactsTest {
     }
 
     @Test
+    fun readsTheOwnerWhenTheServerSendsIt() {
+        assertEquals("乙 花子", Contacts.parseOwner("""{"owner":{"name":"乙 花子"},"contacts":[]}"""))
+        for (json in listOf("""{"contacts":[]}""", """{"owner":null}""", """{"owner":{"name":" "}}""", "x")) {
+            assertEquals(json, null, Contacts.parseOwner(json))
+        }
+    }
+
+    @Test
     fun findsByNameOrNumber() {
         val contact = Contact("甲 太郎", "コウ タロウ", null, listOf("09000000001"))
         for (query in listOf("", "甲太", "太郎", "甲 太郎", "090-0000", "0001", "こうた", "コウ", "たろう")) {

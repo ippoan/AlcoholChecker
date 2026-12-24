@@ -70,6 +70,7 @@ class MainActivity : Activity() {
         // 閉じずに戻ったときも調べる (開いたままの携帯に、新しい版が出ないままにしない)
         Update.check(this) { Registration.onChange?.invoke() }
         PhoneTenko.refreshSite(this) { Registration.onChange?.invoke() }
+        Registration.loadOwner(this)
         // OS だけが送れる protected broadcast なので、exported の指定は要らない
         registerReceiver(adapterChanged, IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED).apply {
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
@@ -206,7 +207,8 @@ class MainActivity : Activity() {
         binding.notice.show(!busy && Registration.notice != null)
         binding.notice.text = Registration.notice
 
-        // 名前と会社は、サーバーの応答に足されてから出す
+        binding.owner.show(Registration.ownerName != null)
+        binding.owner.text = Registration.ownerName
         binding.model.text = Build.MODEL
         val showsBluetooth = PhoneTenko.SUPPORTS_BLUETOOTH
         binding.bluetooth.show(showsBluetooth)

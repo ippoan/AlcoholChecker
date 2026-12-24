@@ -261,7 +261,7 @@ POST {unregister}
 
 【今】
 ```json
-{"contacts": [{"name": "<名前>", "kana": "<フリガナ>", "login_id": "<LINE WORKS の ID>", "phones": ["<番号>"]}]}
+{"owner": {"name": "<登録した本人の名前>"}, "contacts": [{"name": "<名前>", "kana": "<フリガナ>", "login_id": "<LINE WORKS の ID>", "phones": ["<番号>"]}]}
 ```
 
 【案】アプリから LINE WORKS を外し、トークの開き方をサーバーが 1 人ずつ送る。
@@ -285,6 +285,7 @@ POST {unregister}
 | `talk.url` | `https://` だけ。アプリはほかの形を捨てる |
 | `talk.package` | 開くアプリの名指し。省ける。LINE WORKS は名指ししないとブラウザが開いた (2026-12-23 の実機)。そのアプリが無ければ名指しなしで開く |
 
+- `owner` は、要求した携帯を登録した本人。アプリは社員証の欄に名前を出す。省ける (無ければ名前を出さない)
 - 並び順はサーバーが決め、アプリはそのまま出す
 - 401 = 登録が無い。アプリは控えも消す。それ以外の失敗では控えを残す
 - 応答には `Cache-Control: no-store` を付ける

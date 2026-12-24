@@ -75,6 +75,17 @@
                 android:textSize="24sp"
                 android:textStyle="bold" />
 
+            <!-- 登録した本人の名前。サーバーから届くまでは出さない -->
+            <TextView
+                android:id="@+id/owner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textColor="@android:color/white"
+                android:textSize="28sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
             <TextView
                 android:id="@+id/model"
                 android:layout_width="match_parent"

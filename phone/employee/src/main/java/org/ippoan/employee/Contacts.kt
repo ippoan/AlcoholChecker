@@ -44,6 +44,12 @@ object Contacts {
     fun saved(context: Context): List<Contact>? =
         ContactsStore.load(context)?.let { json -> runCatching { parse(json) }.getOrNull() }
 
+    /** この携帯を登録した本人の名前。控えに無ければサーバーに聞き、分からなければ null。メインスレッドの外で呼ぶ */
+    fun ownerName(context: Context): String? {
+        val saved = { ContactsStore.load(context)?.let(::parseOwner) }
+        return saved() ?: runCatching { sync(context) }.let { saved() }
+    }
+
     /**
      * サーバーに確かめ、変わっていたら控えを入れ替えてその連絡先を返す。変わっていなければ null。
      * 登録が取り消されていたら控えも消す。メインスレッドの外で呼ぶ
@@ -110,6 +116,10 @@ object Contacts {
             )
         }
     }
+
+    /** 応答の `owner.name`。送らない会社・形が違うときは null */
+    internal fun parseOwner(json: String): String? =
+        runCatching { JSONObject(json).getJSONObject("owner").getString("name") }.getOrNull()?.takeIf { it.isNotBlank() }
 
     /**
      * LINE WORKS の 1 対 1 のトークルームを開く App Link
