@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "org.ippoan.support"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         minSdk = 28

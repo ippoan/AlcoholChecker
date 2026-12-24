@@ -14,7 +14,7 @@
             android:exported="false"
             android:label="@string/support_title"
             android:launchMode="singleTop"
-            android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
+            android:theme="@style/Theme.EmployeeApp" />
 
         <service
             android:name=".ShareService"

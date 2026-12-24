@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- どの画面も白い地。Android 15 からは画面が端まで広がり、OS の帯も同じ白の上に出るので、時計や戻るボタンを黒くする
+         (各画面の根は fitsSystemWindows で帯を避ける)。前の Android でも見た目を揃える -->
+    <style name="Theme.EmployeeApp" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:statusBarColor">@android:color/white</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">@android:color/white</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>
