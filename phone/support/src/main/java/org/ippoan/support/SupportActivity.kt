@@ -24,6 +24,9 @@ class SupportActivity : Activity() {
         const val REQUEST_SCREEN = 1
         const val POLL_RETRY_MS = 5_000L
         const val PLAY_STORE = "com.android.vending"
+
+        /** Galaxy の「ユーザー補助」→「インストール済みのサービス」。公開の資料に無い口なので、開けない機種では普通の口で開く */
+        const val SAMSUNG_INSTALLED_SERVICES = "com.samsung.accessibility.installed_service"
     }
 
     private lateinit var binding: ActivitySupportBinding
@@ -48,6 +51,7 @@ class SupportActivity : Activity() {
             }
         }
         binding.inputSettings.setOnClickListener {
+            if (isGalaxy && tryOpen(Intent(SAMSUNG_INSTALLED_SERVICES))) return@setOnClickListener
             openSettings(
                 Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
                 "設定の画面を開けません。携帯の設定の「ユーザー補助」から開いてください"
@@ -167,7 +171,7 @@ class SupportActivity : Activity() {
         val canControl = RemoteInputService.instance != null
         binding.input.show(registered)
         binding.input.text = if (canControl) "管理者の操作: できます (共有している間だけ)"
-        else "管理者の操作: まだできません。設定の「ユーザー補助」で「${applicationInfo.loadLabel(packageManager)}」をオンにしてください"
+        else "管理者の操作: まだできません。下のボタンで設定を開き、次の順に押してください\n\n${accessibilitySteps()}"
         binding.inputSettings.show(registered && !canControl)
         binding.restricted.show(registered && !canControl && mayBeRestricted())
     }
@@ -176,13 +180,30 @@ class SupportActivity : Activity() {
     private fun mayBeRestricted() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         packageManager.getInstallSourceInfo(packageName).installingPackageName != PLAY_STORE
 
+    private val isGalaxy = Build.MANUFACTURER.equals("samsung", ignoreCase = true)
+
+    /** 開いた設定で押す順。Galaxy は「インストール済みのサービス」から始まることも、その 1 つ手前から始まることもある */
+    private fun accessibilitySteps(): String {
+        val app = applicationInfo.loadLabel(packageManager)
+        return listOfNotNull(
+            "「インストール済みのサービス」(出ていれば)".takeIf { isGalaxy }, "「$app」", "スイッチをオン", "「許可」"
+        ).mapIndexed { i, step -> "${i + 1}. $step" }.joinToString("\n")
+    }
+
     private fun openSettings(settings: Intent, failed: String) {
-        try {
-            startActivity(settings)
-        } catch (e: ActivityNotFoundException) {
-            ShareService.notice = failed
-            render()
-        }
+        if (tryOpen(settings)) return
+        ShareService.notice = failed
+        render()
+    }
+
+    private fun tryOpen(settings: Intent): Boolean = try {
+        startActivity(settings)
+        true
+    } catch (e: ActivityNotFoundException) {
+        false
+    } catch (e: SecurityException) {
+        // 口はあっても、ほかのアプリからは開かせない機種
+        false
     }
 
     private fun View.show(visible: Boolean) {
