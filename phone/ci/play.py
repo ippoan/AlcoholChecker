@@ -6,6 +6,7 @@
 
 公開用は org.ippoan.employee、会社用は org.ippoan.employee.ohishi (Play の限定公開)。中身は同じで、ID と名前だけが違う。
 
+release は、環境変数 RELEASE_NOTES の文 (日本語、500 文字まで) を Play の「新機能」に付ける。
 鍵は環境変数 PLAY_TOKEN (短い時間だけ使える access token)。ログには出さない。
 """
 import json
@@ -17,6 +18,7 @@ import urllib.request
 PUBLIC, COMPANY = "org.ippoan.employee", "org.ippoan.employee.ohishi"
 API = "https://androidpublisher.googleapis.com"
 TEST_TRACKS = ("internal", "alpha")
+NOTES_MAX = 500  # Play の「新機能」の上限
 
 
 def call(method, path, body=None, raw=None, kind="application/json"):
@@ -42,9 +44,9 @@ def send(edit, port, file, kind):
         return call("POST", f"/upload{edit}/{port}?uploadType=media", raw=f.read(), kind=kind)["versionCode"]
 
 
-def put_out(edit, track, code):
+def put_out(edit, track, code, **extra):
     call("PUT", f"{edit}/tracks/{track}", {
-        "track": track, "releases": [{"versionCodes": [str(code)], "status": "completed"}],
+        "track": track, "releases": [{"versionCodes": [str(code)], "status": "completed", **extra}],
     })
     call("POST", f"{edit}:commit")
 
@@ -60,6 +62,15 @@ def check_test_track(track):
         sys.exit(f"テストの枠ではない: {track}")
 
 
+def release_notes():
+    text = os.environ.get("RELEASE_NOTES", "").strip()
+    if not text:
+        sys.exit("リリースノート (RELEASE_NOTES) が空")
+    if len(text) > NOTES_MAX:
+        sys.exit(f"リリースノートが {len(text)} 文字ある ({NOTES_MAX} 文字まで)")
+    return [{"language": "ja-JP", "text": text}]
+
+
 def upload(file, track):
     check_test_track(track)
     edit = open_edit(PUBLIC)
@@ -70,6 +81,7 @@ def upload(file, track):
 
 def release(code, file, public_track):
     check_test_track(public_track)
+    notes = release_notes()
     # 試した版だけを出す。公開用の edit は読むだけで、commit しない
     if code not in released_codes(open_edit(PUBLIC), public_track):
         sys.exit(f"versionCode {code} は公開用の {public_track} に出ていない")
@@ -81,7 +93,7 @@ def release(code, file, public_track):
     sent = send(edit, "apks", file, "application/vnd.android.package-archive")
     if sent != code:
         sys.exit(f"APK の versionCode が {sent} で、{code} ではない")
-    put_out(edit, "production", code)
+    put_out(edit, "production", code, releaseNotes=notes)
     print(f"{COMPANY}: 製品版に versionCode {code} を出した (前は {now})")
 
 
