@@ -1,8 +1,10 @@
 package org.ippoan.support
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
@@ -14,19 +16,26 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import android.view.View
+import android.view.accessibility.AccessibilityManager
 import org.ippoan.support.databinding.ActivitySupportBinding
 import kotlin.concurrent.thread
 
 /** 「サポートを受ける」の画面。使うための承認 (1 回だけ) と、共有の開始・終了。 */
 class SupportActivity : Activity() {
-    private companion object {
-        const val TAG = "SupportActivity"
-        const val REQUEST_SCREEN = 1
-        const val POLL_RETRY_MS = 5_000L
-        const val PLAY_STORE = "com.android.vending"
+    companion object {
+        /** 本人がユーザー補助をオンにしているか。起動の直後は [RemoteInputService.instance] がまだ無いことがあるので、設定を読む */
+        fun isInputAllowed(context: Context): Boolean =
+            context.getSystemService(AccessibilityManager::class.java)
+                .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+                .any { it.resolveInfo.serviceInfo.packageName == context.packageName }
+
+        private const val TAG = "SupportActivity"
+        private const val REQUEST_SCREEN = 1
+        private const val POLL_RETRY_MS = 5_000L
+        private const val PLAY_STORE = "com.android.vending"
 
         /** Galaxy の「ユーザー補助」→「インストール済みのサービス」。公開の資料に無い口なので、開けない機種では普通の口で開く */
-        const val SAMSUNG_INSTALLED_SERVICES = "com.samsung.accessibility.installed_service"
+        private const val SAMSUNG_INSTALLED_SERVICES = "com.samsung.accessibility.installed_service"
     }
 
     private lateinit var binding: ActivitySupportBinding

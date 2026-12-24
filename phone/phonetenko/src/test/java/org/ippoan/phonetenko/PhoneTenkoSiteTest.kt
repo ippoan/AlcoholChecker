@@ -17,6 +17,7 @@ class PhoneTenkoSiteTest {
             .put("claim", "$issuer/claim")
             .put("unregister", "$issuer/unregister")
             .put("contacts", "https://auth.example.co.jp/contacts")
+            .put("status", "https://auth.example.co.jp/status")
             .put("support_token", "https://auth.example.co.jp/token")
             .put("signaling", "wss://rtc.example.co.jp"))
         .apply(change)
@@ -31,6 +32,7 @@ class PhoneTenkoSiteTest {
     fun readsAndWritesBack() {
         val site = PhoneTenkoSite.parse(issuer, guide())
         assertEquals("https://auth.example.co.jp/contacts", site.contacts)
+        assertEquals("https://auth.example.co.jp/status", site.status)
         assertEquals("wss://rtc.example.co.jp", site.support?.signaling)
         assertEquals(site, PhoneTenkoSite.parse(issuer, JSONObject(site.toJson().toString())))
         val default = PhoneTenkoSite.DEFAULT
@@ -39,8 +41,9 @@ class PhoneTenkoSiteTest {
 
     @Test
     fun missingEndpointsTurnFeaturesOff() {
-        val none = PhoneTenkoSite.parse(issuer, guide { endpoint("contacts", null); endpoint("signaling", JSONObject.NULL) })
+        val none = PhoneTenkoSite.parse(issuer, guide { endpoint("contacts", null); endpoint("status", null); endpoint("signaling", JSONObject.NULL) })
         assertNull(none.contacts)
+        assertNull(none.status)
         assertNull(none.support)
         assertEquals(none, PhoneTenkoSite.parse(issuer, JSONObject(none.toJson().toString())))
     }

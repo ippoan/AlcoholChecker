@@ -2,6 +2,7 @@ package org.ippoan.phonetenko
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.job.JobInfo
 import android.app.job.JobScheduler
@@ -72,15 +73,29 @@ object PhoneTenko {
     /** 登録した会社の行き先。登録が無ければ null。 */
     fun site(context: Context): PhoneTenkoSite? = PhoneTenkoStore.load(context)?.site
 
-    /** 行き先が変わっていないかを裏で確かめる。変わっていたら、入れ替えた後に [onChange] を呼ぶ。 */
-    fun refreshSite(context: Context, onChange: () -> Unit) {
+    /**
+     * 行き先が変わっていないかを裏で確かめ、続けてアプリの状態を会社に知らせる (画面を開いたときだけ呼ぶ)。
+     * 行き先が変わっていたら、入れ替えた後に [onChange] を呼ぶ。
+     */
+    fun refreshSite(context: Context, appVersion: String, canControl: Boolean, onChange: () -> Unit) {
         val c = context.applicationContext
         val before = site(c) ?: return
+        val status = appStatus(c, appVersion, canControl)
         thread {
             PhoneTenkoServer.refreshSite(c)
             if (site(c) != before) main.post(onChange)
+            PhoneTenkoServer.report(c, status)
         }
     }
+
+    /** 会社に知らせる状態。項目は docs/protocol-v1.md の 8.1 (無い機能・要らない許可は null) */
+    private fun appStatus(c: Context, appVersion: String, canControl: Boolean): JSONObject = JSONObject()
+        .put("app", appVersion)
+        .put("android", Build.VERSION.RELEASE)
+        .put("can_control", canControl)
+        .put("notifications", c.getSystemService(NotificationManager::class.java).areNotificationsEnabled())
+        .put("nfc", NfcAdapter.getDefaultAdapter(c)?.isEnabled ?: JSONObject.NULL)
+        .put("nearby", if (SUPPORTS_BLUETOOTH) missingPermissions(c).isEmpty() else JSONObject.NULL)
 
     /** 登録した本人の携帯だと示す JSON ([json]) と、それを送ってよい会社の行き先 */
     class Proof internal constructor(val site: PhoneTenkoSite, val json: String)

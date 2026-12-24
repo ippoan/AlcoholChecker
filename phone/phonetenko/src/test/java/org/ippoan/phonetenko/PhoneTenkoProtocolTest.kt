@@ -19,4 +19,12 @@ class PhoneTenkoProtocolTest {
             "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222", 1_800_000_000, ::hmac
         ).joinToString("") { "%02x".format(it) }
     )
+
+    @Test
+    fun statusMacMatchesTheServer() = assertEquals(
+        "719ba5aab960d46803d7f49a5fde5d1cb8a073bde78fb1ac950aa997933bc3a9",
+        PhoneTenkoProtocol.statusMac(
+            "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222", 1_800_000_000, ::hmac
+        ).joinToString("") { "%02x".format(it) }
+    )
 }

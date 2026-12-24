@@ -77,6 +77,24 @@ internal object PhoneTenkoServer {
         }
     }
 
+    /** アプリの状態を知らせる。届かなければ、次に開いたときにまた送るだけ */
+    fun report(context: Context, status: JSONObject) {
+        val registration = PhoneTenkoStore.load(context) ?: return
+        val url = registration.site.status ?: return
+        try {
+            val at = System.currentTimeMillis() / 1000
+            val mac = PhoneTenkoProtocol.statusMac(registration.tenantId, registration.phoneId, at, registration::hmac)
+            val (code, _) = request(
+                url,
+                JSONObject().put("tenant_id", registration.tenantId).put("phone_id", registration.phoneId)
+                    .put("at", at).put("mac", Base64.encodeToString(mac, Base64.NO_WRAP)).put("status", status)
+            )
+            Log.i(TAG, "状態の知らせ: HTTP $code")
+        } catch (e: Exception) { // 通信か Keystore の失敗
+            Log.w(TAG, "状態を知らせられない (${e.javaClass.simpleName})")
+        }
+    }
+
     fun unregister(context: Context): String? {
         val registration = PhoneTenkoStore.load(context) ?: return "この携帯は登録されていません"
         return try {

@@ -47,6 +47,7 @@ GET {issuer}/.well-known/employee-phone.json
     "claim": "https://phone.example.co.jp/api/employee-phones/claim",
     "unregister": "https://phone.example.co.jp/api/employee-phones/unregister",
     "contacts": "https://phone.example.co.jp/device/phone-contacts",
+    "status": "https://phone.example.co.jp/device/phone-status",
     "support_token": "https://phone.example.co.jp/device/phone-support-token",
     "signaling": "wss://phone.example.co.jp"
   }
@@ -57,7 +58,7 @@ GET {issuer}/.well-known/employee-phone.json
 |---|---|
 | `versions` | サーバーが話せる版の一覧。アプリは自分も話せる一番新しい版を使う。無ければ登録しない |
 | `issuer` | 申し出の `credential_issuer` と 1 文字も違わないこと。違えばアプリは登録しない |
-| `endpoints` | `claim` と `unregister` は必須。`contacts` が無ければ連絡先を出さない。`support_token` と `signaling` がそろっていなければサポートを出さない。サーバーごとにホスト名が違ってもよい |
+| `endpoints` | `claim` と `unregister` は必須。`contacts` が無ければ連絡先を出さない。`status` が無ければ状態を知らせない。`support_token` と `signaling` がそろっていなければサポートを出さない。サーバーごとにホスト名が違ってもよい |
 
 - `credential_issuer` は `https://` + ホスト名 (要るならポート) だけ。末尾の `/` もパスも付けない
 - アプリは案内の転送 (リダイレクト) に従わない
@@ -144,6 +145,7 @@ POST {claim}
 | かざす・置く | `alc-phone-tenko-v1` + 値 8 バイト + 状態 1 バイト + 乱数 4 バイト | 先頭 12 バイト |
 | 登録を消す | `alc-phone-unregister-v1` + `tenant_id` + `phone_id` | 32 バイト |
 | サポート | `alc-phone-support-v1` + `tenant_id` + `phone_id` + 時刻 | 32 バイト |
+| アプリの状態 | `alc-phone-status-v1` + `tenant_id` + `phone_id` + 時刻 | 32 バイト |
 | 連絡先 【案】 | `alc-phone-contacts-v1` + `tenant_id` + `phone_id` + 時刻 | 32 バイト |
 
 - 文字は ASCII。UUID は小文字・ハイフンつき。時刻は unix 秒を 10 進の文字にしたもの
@@ -170,9 +172,10 @@ POST {claim}
 | かざす・置く | `1a664f74fa377b48d065d762` |
 | 登録を消す | `48e4e7d6a0e66de279902dc829b345768f85bf0360546a4329448dda6aba60da` |
 | サポート | `31f90f622feddbba2ded87e9a0037831c4e1cb83ea3b9881bd4d9838842e54da` |
+| アプリの状態 | `719ba5aab960d46803d7f49a5fde5d1cb8a073bde78fb1ac950aa997933bc3a9` |
 | 連絡先 【案】 | `9d29f1b73a6056846c548594c48802719f23b4cac0f6667b585095d83c1b2cfb` |
 
-上の 3 つは、アプリとサーバーのテストにある値と同じ。4 つとも別の実装 (Python) で計算し直した。
+上の 3 つとアプリの状態は、アプリのテストにある値と同じ。5 つとも別の実装 (Python) で計算し直した。
 
 ## 6. かざす・置く 【今】
 
@@ -291,6 +294,26 @@ POST {unregister}
 - 応答には `Cache-Control: no-store` を付ける
 - アプリは暗号化した控えを持ち、開いたときと 1 日 1 回確かめる
 - 切り替えの間、サーバーは `login_id` と `talk` の両方を送る
+
+### 8.1 アプリの状態 【今】
+
+`POST {status}`、本文は 5.1 の証明 (署名の用途は `alc-phone-status-v1`) に `status` を足したもの。保存できたら **204**。
+
+```json
+{"tenant_id": "<UUID>", "phone_id": "<UUID>", "at": 1800000000, "mac": "<32 バイトの base64>",
+ "status": {"app": "0.1.31", "android": "11", "can_control": true, "notifications": true, "nfc": true, "nearby": null}}
+```
+
+| 項目 | 決まり |
+|---|---|
+| `app`、`android` | 版。32 文字までの ASCII (空白なし) |
+| `can_control` | ユーザー補助がオン (サポートで操作できる) |
+| `notifications` | 通知がオン |
+| `nfc` | NFC がオン。無い機種は `null` |
+| `nearby` | 「付近のデバイス」の許可。要らない Android (11 以下) では `null` |
+
+- アプリは最初の画面を開いたときにだけ送る。届かなくても知らせず、送り直さない
+- サーバーは最新の 1 件だけを持つ。携帯の自己申告なので、管理者に見せるだけにし、許可の判断に使わない
 
 ## 9. サポート (画面の共有)
 

@@ -69,7 +69,7 @@ class MainActivity : Activity() {
         Registration.onChange = ::render
         // 閉じずに戻ったときも調べる (開いたままの携帯に、新しい版が出ないままにしない)
         Update.check(this) { Registration.onChange?.invoke() }
-        PhoneTenko.refreshSite(this) { Registration.onChange?.invoke() }
+        PhoneTenko.refreshSite(this, Update.versionName(this), SupportActivity.isInputAllowed(this)) { Registration.onChange?.invoke() }
         Registration.loadOwner(this)
         // OS だけが送れる protected broadcast なので、exported の指定は要らない
         registerReceiver(adapterChanged, IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED).apply {

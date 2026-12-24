@@ -14,7 +14,9 @@ data class PhoneTenkoSite(
     /** 連絡先の口。無ければ、連絡先と着信の名前を使わない会社 */
     val contacts: String?,
     /** サポートの口。無ければ、サポートを受けられない会社 */
-    val support: Support?
+    val support: Support?,
+    /** アプリの状態を知らせる口。無ければ知らせない */
+    internal val status: String? = null
 ) {
     data class Support(val token: String, val signaling: String)
 
@@ -26,6 +28,7 @@ data class PhoneTenkoSite(
             .put("claim", claim)
             .put("unregister", unregister)
             .putOpt("contacts", contacts)
+            .putOpt("status", status)
             .putOpt("support_token", support?.token)
             .putOpt("signaling", support?.signaling))
 
@@ -64,7 +67,8 @@ data class PhoneTenkoSite(
             val signaling = optional("signaling", WSS)
             return PhoneTenkoSite(
                 issuer, required("claim"), required("unregister"), optional("contacts", HTTPS),
-                if (token != null && signaling != null) Support(token, signaling) else null
+                if (token != null && signaling != null) Support(token, signaling) else null,
+                optional("status", HTTPS)
             )
         }
     }
