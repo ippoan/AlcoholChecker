@@ -16,7 +16,10 @@ object PhoneTenkoOffer {
     private val CODE = Regex("^[A-Za-z0-9_-]{43}$")
 
     /** 会社のサーバーの住所と、そこで鍵に替える 1 回限りのコード */
-    class Offer internal constructor(internal val issuer: String, internal val code: String)
+    class Offer internal constructor(internal val issuer: String, internal val code: String) {
+        /** 申し出を出したページの住所 ([origin]) が、会社のサーバーの住所と同じか。末尾の `/` 1 つだけは無視する */
+        fun isFrom(origin: String?): Boolean = origin?.removeSuffix("/") == issuer
+    }
 
     /** 社員アプリの登録の申し出なら、その中身。違えば null。どの会社のサーバーからでも受ける */
     fun parse(requestJson: String): Offer? {

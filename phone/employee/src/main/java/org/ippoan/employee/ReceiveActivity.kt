@@ -12,6 +12,7 @@ import androidx.credentials.ExperimentalDigitalCredentialApi
 import androidx.credentials.exceptions.CreateCredentialCancellationException
 import androidx.credentials.exceptions.CreateCredentialException
 import androidx.credentials.exceptions.CreateCredentialUnknownException
+import androidx.credentials.provider.CallingAppInfo
 import androidx.credentials.provider.PendingIntentHandler
 import org.ippoan.phonetenko.PhoneTenko
 import org.ippoan.phonetenko.PhoneTenkoOffer
@@ -29,12 +30,17 @@ class ReceiveActivity : Activity() {
         if (savedInstanceState != null) return finish()
         val received = PendingIntentHandler.retrieveProviderCreateCredentialRequest(intent)
         val request = received?.callingRequest
-        hasOrigin = received?.callingAppInfo?.isOriginPopulated() == true
+        val origin = received?.callingAppInfo?.let(::originOf)
         val offer = (request as? CreateDigitalCredentialRequest)?.let { PhoneTenkoOffer.parse(it.requestJson) }
         when {
             offer == null -> {
                 Log.w(TAG, "登録の申し出ではない (${request?.javaClass?.simpleName})")
                 fail("登録の申し出ではありません", CreateCredentialUnknownException())
+            }
+            // よそのページが、別の会社になりすました申し出を出すのを防ぐ
+            !offer.isFrom(origin) -> {
+                Log.w(TAG, "ページと会社の住所が違う (住所 ${if (origin == null) "無し" else "有り"}、${received?.callingAppInfo?.packageName})")
+                fail("登録のページと会社の住所が違うので、登録できません", CreateCredentialUnknownException())
             }
             PhoneTenko.busy -> fail("登録の途中です", CreateCredentialUnknownException())
             !PhoneTenko.isRegistered(this) -> register(offer)
@@ -50,15 +56,20 @@ class ReceiveActivity : Activity() {
     }
 
     /**
-     * 申し出を出したページの住所が、携帯に届いたか。届くなら、申し出の会社の住所と同じときだけ受けるようにできる。
-     * QR で別の端末から来たときにも届くかが分からないので、まずは有無だけを Chrome へ返して記録する
+     * 申し出を出したページの住所。届いていない・信頼する呼び出し元でないときは null。
+     * 一覧は https://www.gstatic.com/gpm-passkeys-privileged-apps/apps.json (2026-12-24 取得) から Chrome と Play 開発者サービスの release の署名を抜いたもの
      */
-    private var hasOrigin = false
+    private fun originOf(caller: CallingAppInfo): String? = try {
+        caller.getOrigin(resources.openRawResource(R.raw.trusted_callers).bufferedReader().use { it.readText() })
+    } catch (e: IllegalStateException) {
+        Log.w(TAG, "信頼する呼び出し元ではない (${caller.packageName})")
+        null
+    }
 
     private fun register(offer: PhoneTenkoOffer.Offer) = Registration.register(this, offer) { error ->
         if (error != null) return@register fail(error, CreateCredentialUnknownException())
         val response = JSONObject().put("protocol", PhoneTenkoOffer.PROTOCOL)
-            .put("data", JSONObject().put("has_origin", hasOrigin))
+            .put("data", JSONObject())
         setResult(RESULT_OK, Intent().also {
             PendingIntentHandler.setCreateCredentialResponse(it, CreateDigitalCredentialResponse(response.toString()))
         })
