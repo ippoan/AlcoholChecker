@@ -12,8 +12,11 @@ COMPANY, PUBLIC = "org.ippoan.employee.ohishi", "org.ippoan.employee"
 APPS = "/androidpublisher/v3/applications"
 
 
-def track(*codes, status="completed"):
-    return {"releases": [{"versionCodes": [str(c) for c in codes], "status": status}]}
+NOTES = "点呼の画面を見やすくしました\n不具合を直しました"
+
+
+def track(*codes, status="completed", **extra):
+    return {"releases": [{"versionCodes": [str(c) for c in codes], "status": status, **extra}]}
 
 
 class Fake:
@@ -42,6 +45,12 @@ class PlayTest(unittest.TestCase):
         file.write(b"app")
         file.flush()
         self.file = file.name
+        self.set_notes(f"\n {NOTES} \n")
+
+    def set_notes(self, text):
+        env = mock.patch.dict(os.environ, {"RELEASE_NOTES": text})
+        env.start()
+        self.addCleanup(env.stop)
 
     def run_with(self, fake, work):
         with mock.patch.object(play, "call", fake), mock.patch("builtins.print") as out:
@@ -86,8 +95,20 @@ class PlayTest(unittest.TestCase):
             ("POST", f"{APPS}/{COMPANY}/edits/E:commit"),
         ])
         self.assertEqual(fake.bodies, [
-            (b"app", "application/vnd.android.package-archive"), {"track": "production", **track(40)}])
+            (b"app", "application/vnd.android.package-archive"),
+            {"track": "production", **track(40, releaseNotes=[{"language": "ja-JP", "text": NOTES}])}])
         self.assertEqual(out, "org.ippoan.employee.ohishi: 製品版に versionCode 40 を出した (前は 33)")
+
+    def test_release_refuses_empty_or_long_notes_before_calling_play(self):
+        tracks = {(PUBLIC, "internal"): track(40)}
+        for name, text in [("空", ""), ("空白だけ", " \n "), ("501 文字", "あ" * 501)]:
+            with self.subTest(name):
+                self.set_notes(text)
+                fake = Fake(tracks)
+                self.refused(fake, lambda: play.release(40, self.file, "internal"))
+                self.assertEqual(fake.calls, [])
+        self.set_notes("あ" * 500)
+        self.run_with(Fake(tracks), lambda: play.release(40, self.file, "internal"))
 
     def test_release_refuses_untested_or_old_versions_before_uploading(self):
         tested = {(PUBLIC, "internal"): track(40)}
