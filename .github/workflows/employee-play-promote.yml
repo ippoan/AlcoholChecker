@@ -32,7 +32,9 @@ jobs:
           token_format: access_token
           access_token_scopes: https://www.googleapis.com/auth/androidpublisher
           create_credentials_file: false
-      - env:
+      # shell を書くと pipefail が付く (無いと、出すのに失敗しても tee の成功で緑になる)
+      - shell: bash
+        env:
           PLAY_TOKEN: ${{ steps.google.outputs.access_token }}
           TRACK: ${{ vars.PLAY_TEST_TRACK }}
           VERSION_CODE: ${{ inputs.version_code }}
