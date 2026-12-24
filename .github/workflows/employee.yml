@@ -1,8 +1,14 @@
 name: 社員アプリ
 
-# 社員アプリ (phone/ の :employee。AlcoholChecker とは別のビルド) の試験と release APK。artifact に置くだけで、配布はしない (配るのは MDM)。
+# 社員アプリ (phone/ の :employee。AlcoholChecker とは別のビルド) の試験と release APK。PR では artifact に置くだけ。
+# master に入った会社用の APK は、Play の**テスト版**にだけ自動で上げる (全員に出すのは employee-play-promote.yml を手で動かしたとき)。
 # AlcoholChecker の release.yml とは別で、GitHub Release・gh-pages・端末への OTA には触れない。
 on:
+  push:
+    branches: [master]
+    paths:
+      - 'phone/**'
+      - '.github/workflows/employee.yml'
   pull_request:
     branches: [master]
     paths:
@@ -32,6 +38,9 @@ jobs:
           java-version: 17
 
       - uses: gradle/actions/setup-gradle@v4
+
+      - name: Play に上げる道具の試験
+        run: python3 -m unittest discover ci -p '*_test.py'
 
       - name: Unit tests
         run: ./gradlew :phonetenko:testReleaseUnitTest :support:testReleaseUnitTest :employee:testReleaseUnitTest
@@ -90,3 +99,34 @@ jobs:
           name: employee-company-apk
           path: phone/employee/build/outputs/apk/release/employee-release.apk
           if-no-files-found: error
+
+  # 会社用の APK を Play のテスト版へ。鍵は置かず、master のこの workflow だけが借りられる (Google 側で ref を縛る)。
+  # PLAY_* の変数が無い間は何もしない
+  play-test:
+    name: Play のテスト版へ
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.PLAY_SERVICE_ACCOUNT != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: employee-play
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: employee-company-apk
+      - id: google
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.PLAY_WIF_PROVIDER }}
+          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+      - env:
+          PLAY_TOKEN: ${{ steps.google.outputs.access_token }}
+          TRACK: ${{ vars.PLAY_TEST_TRACK }}
+        run: python3 phone/ci/play.py upload employee-release.apk "$TRACK" | tee -a "$GITHUB_STEP_SUMMARY"

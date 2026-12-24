@@ -20,7 +20,8 @@ run_number カウンタ共有 (= versionCode 単調増加) で動く。
 ## 社員アプリ (`:employee`・`:phonetenko`)
 
 社員の携帯に MDM で配る別のアプリ (`org.ippoan.employee`)。AlcoholChecker (`app/`) とは互いに依存しない。
-ビルドは `employee.yml` (APK を artifact に置くだけ。配布・OTA はしない)。
+ビルドは `employee.yml`。PR では APK を artifact に置くだけで、master に入ると会社用 (`org.ippoan.employee.ohishi`) を Play のテスト版に上げる。
+全員 (製品版) へは `employee-play-promote.yml` を手で動かしたときだけ出す。出した版は取り消せないので、必ずユーザーに確かめてから動かす。
 
 ## 関連リポジトリ
 
