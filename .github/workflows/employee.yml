@@ -1,7 +1,7 @@
 name: 社員アプリ
 
 # 社員アプリ (phone/ の :employee。AlcoholChecker とは別のビルド) の試験と release APK。PR では artifact に置くだけ。
-# master に入った会社用の APK と公開用の AAB は、Play の**テスト版**にだけ自動で上げる (会社用を全員に出すのは employee-play-promote.yml を手で動かしたとき)。
+# master に入ると、公開用の AAB だけを Play の**テスト版**に自動で上げる。会社用の APK は artifact に残し、公開用で試した版を employee-play-promote.yml (手で動かす) が全員に出す。
 # AlcoholChecker の release.yml とは別で、GitHub Release・gh-pages・端末への OTA には触れない。
 on:
   push:
@@ -85,7 +85,7 @@ jobs:
           path: phone/employee/build/outputs/bundle/release/employee-release.aab
           if-no-files-found: error
 
-      # 会社の管理ツールから配る分 (Play の限定公開)。中身は上と同じで、ID だけが違う
+      # 会社の管理ツールから配る分 (Play の限定公開)。中身は上と同じで、ID と名前だけが違う。employee-play-promote.yml がこの artifact を製品版に出す
       - name: Build company APK
         env:
           EMPLOYEE_APPLICATION_ID: org.ippoan.employee.ohishi
@@ -108,12 +108,12 @@ jobs:
           path: phone/employee/build/outputs/apk/release/employee-release.apk
           if-no-files-found: error
 
-  # 会社用の APK と公開用の AAB を Play のテスト版へ。鍵は置かず、master のこの workflow だけが借りられる (Google 側で ref を縛る)。
-  # PLAY_SERVICE_ACCOUNT の変数が無い間は何もしない。PLAY_PUBLIC_TRACK が無い間は、公開用だけを飛ばす
+  # 公開用の AAB を Play のテスト版へ。鍵は置かず、master のこの workflow だけが借りられる (Google 側で ref を縛る)。
+  # PLAY_SERVICE_ACCOUNT か PLAY_PUBLIC_TRACK の変数が無い間は何もしない
   play-test:
     name: Play のテスト版へ
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.PLAY_SERVICE_ACCOUNT != ''
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.PLAY_SERVICE_ACCOUNT != '' && vars.PLAY_PUBLIC_TRACK != ''
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -125,7 +125,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: employee-company-apk
+          name: employee-public-aab
       - id: google
         uses: google-github-actions/auth@v2
         with:
@@ -138,16 +138,5 @@ jobs:
       - shell: bash
         env:
           PLAY_TOKEN: ${{ steps.google.outputs.access_token }}
-          TRACK: ${{ vars.PLAY_TEST_TRACK }}
-        run: python3 phone/ci/play.py upload org.ippoan.employee.ohishi employee-release.apk "$TRACK" | tee -a "$GITHUB_STEP_SUMMARY"
-      # 公開用 (別の Play Console の別のアプリ)
-      - if: vars.PLAY_PUBLIC_TRACK != ''
-        uses: actions/download-artifact@v4
-        with:
-          name: employee-public-aab
-      - if: vars.PLAY_PUBLIC_TRACK != ''
-        shell: bash
-        env:
-          PLAY_TOKEN: ${{ steps.google.outputs.access_token }}
           TRACK: ${{ vars.PLAY_PUBLIC_TRACK }}
-        run: python3 phone/ci/play.py upload org.ippoan.employee employee-release.aab "$TRACK" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: python3 phone/ci/play.py upload employee-release.aab "$TRACK" | tee -a "$GITHUB_STEP_SUMMARY"

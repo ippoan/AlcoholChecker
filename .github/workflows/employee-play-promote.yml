@@ -1,16 +1,17 @@
 name: 社員アプリを全員へ (Play の製品版)
 
-# テスト版で試した会社用の社員アプリを、上げ直さずに製品版へ出す。**手で動かしたときだけ**で、出す版 (versionCode) を必ず書く。
-# テスト版に出ていない版・今の製品版より古い版は、道具 (phone/ci/play.py) が断る。出した版は取り消せない (直すには新しい版を出す)
+# 公開用のテスト版で試したのと同じ版の会社用の APK を、製品版へ直接出す。**手で動かしたときだけ**で、出す版 (versionCode) を必ず書く。
+# APK は、その版を作った employee.yml の回の artifact を使う (90 日で消える)。公開用のテスト版に出ていない版・今の製品版より古い版は、道具 (phone/ci/play.py) が断る。出した版は取り消せない (直すには新しい版を出す)
 on:
   workflow_dispatch:
     inputs:
       version_code:
-        description: 全員に出す versionCode (テスト版に上げた回の結果に出ている数)
+        description: 全員に出す versionCode (公開用をテスト版に上げた回の結果に出ている数)
         required: true
         type: string
 
 permissions:
+  actions: read
   contents: read
   id-token: write
 
@@ -24,6 +25,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # versionCode は employee.yml の run_number。master に入って成功した回が、ちょうど 1 件のときだけ進む
+      - name: その版の会社用の APK を取る
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]] || { echo "versionCode は数字だけで書く"; exit 1; }
+          RUNS=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/employee.yml/runs?event=push&branch=master&status=success&per_page=100" \
+            --jq ".workflow_runs[] | select(.run_number == $VERSION_CODE and .event == \"push\" and .head_branch == \"master\" and .conclusion == \"success\") | .id")
+          [[ "$RUNS" =~ ^[0-9]+$ ]] || { echo "versionCode $VERSION_CODE を作った回が 1 件に決まらない: ${RUNS:-無い}"; exit 1; }
+          gh run download "$RUNS" --repo "$GITHUB_REPOSITORY" --name employee-company-apk
       - id: google
         uses: google-github-actions/auth@v2
         with:
@@ -36,6 +49,6 @@ jobs:
       - shell: bash
         env:
           PLAY_TOKEN: ${{ steps.google.outputs.access_token }}
-          TRACK: ${{ vars.PLAY_TEST_TRACK }}
+          TRACK: ${{ vars.PLAY_PUBLIC_TRACK }}
           VERSION_CODE: ${{ inputs.version_code }}
-        run: python3 phone/ci/play.py promote org.ippoan.employee.ohishi "$TRACK" "$VERSION_CODE" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: python3 phone/ci/play.py release "$VERSION_CODE" employee-release.apk "$TRACK" | tee -a "$GITHUB_STEP_SUMMARY"
