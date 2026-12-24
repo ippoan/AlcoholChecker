@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">社員アプリ</string>
+    <!-- app_name は build.gradle.kts (公開用と会社用で違う) -->
     <string name="guide">登録できます。キオスクの「携帯の登録」で QR を出し、「登録用カメラ起動」で読んでください</string>
     <string name="update">更新する (%s)</string>
     <string name="update_check">更新を確認</string>

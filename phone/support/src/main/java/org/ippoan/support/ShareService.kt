@@ -136,7 +136,7 @@ class ShareService : Service(), ShareSession.Listener {
         return JSONObject()
             .put("model", Build.MODEL)
             .put("buttons", buttons)
-            .put("hint", if (canControl) "" else "見るだけです。操作するには、携帯のユーザー補助で「社員アプリ」をオンにしてもらってください")
+            .put("hint", if (canControl) "" else "見るだけです。操作するには、携帯のユーザー補助で「${applicationInfo.loadLabel(packageManager)}」をオンにしてもらってください")
             .put("ssid", "")
             .put("wifiConnected", wifi)
             .put("phoneNumber", "")

@@ -133,7 +133,9 @@ object PhoneTenko {
         val adapter = NfcAdapter.getDefaultAdapter(context)
         val hasHce = context.packageManager.hasSystemFeature(PackageManager.FEATURE_NFC_HOST_CARD_EMULATION)
         return when {
-            adapter == null || !hasHce -> PhoneTenkoProblem("この機種では使えません", null)
+            adapter == null ->
+                PhoneTenkoProblem("NFC がないため、この携帯では使えません", null)
+            !hasHce -> PhoneTenkoProblem("この機種では使えません", null)
             !adapter.isEnabled -> PhoneTenkoProblem("NFC をオンにしてください", Intent(Settings.ACTION_NFC_SETTINGS))
             // この設定は Android 10 から
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&

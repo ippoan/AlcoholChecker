@@ -93,6 +93,7 @@ jobs:
           "$TOOLS/apksigner" verify "$APK"
           BADGING=$("$TOOLS/aapt2" dump badging "$APK")
           grep -q "^package: name='$EMPLOYEE_APPLICATION_ID' " <<<"$BADGING"
+          grep -q "^application-label:'社員アプリ'$" <<<"$BADGING"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -126,7 +127,9 @@ jobs:
           token_format: access_token
           access_token_scopes: https://www.googleapis.com/auth/androidpublisher
           create_credentials_file: false
-      - env:
+      # shell を書くと pipefail が付く (無いと、上げるのに失敗しても tee の成功で緑になる)
+      - shell: bash
+        env:
           PLAY_TOKEN: ${{ steps.google.outputs.access_token }}
           TRACK: ${{ vars.PLAY_TEST_TRACK }}
         run: python3 phone/ci/play.py upload employee-release.apk "$TRACK" | tee -a "$GITHUB_STEP_SUMMARY"

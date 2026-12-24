@@ -13,7 +13,11 @@ android {
     defaultConfig {
         // 配った後は変えられない。この ID は公開用に取っておき、会社用 (Play の限定公開。後から一般公開にできず、消しても ID は
         // 使い回せない) は CI が別の ID を渡して組む
-        applicationId = System.getenv("EMPLOYEE_APPLICATION_ID") ?: "org.ippoan.employee"
+        val publicId = "org.ippoan.employee"
+        val id = System.getenv("EMPLOYEE_APPLICATION_ID") ?: publicId
+        applicationId = id
+        // アプリの名前。一般の Play ストアに出す物だけ「一歩庵」を付ける (ユーザーの決定 2026-12-24)
+        resValue("string", "app_name", if (id == publicId) "一歩庵社員アプリ" else "社員アプリ")
         minSdk = 28
         // 携帯はどれも ARM。画面の共有の部品 (WebRTC) が大きいので、x86 の分を入れない
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
@@ -50,6 +54,7 @@ android {
     }
     buildFeatures {
         viewBinding = true
+        resValues = true
     }
 }
 
