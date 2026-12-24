@@ -3,10 +3,11 @@
 
   play.py upload <AAB> <枠>                             公開用の AAB を上げて、テストの枠 (internal = 内部テスト、alpha = クローズドテスト) に出す
   play.py release <versionCode> <APK> <公開用の枠>      公開用のその枠で試した版と同じ番号の会社用の APK を、会社用の製品版へ直接出す
+  play.py promote-public <versionCode> <公開用の枠>     公開用のその枠で試した版を、上げ直さずに公開用の製品版へ出す
 
 公開用は org.ippoan.employee、会社用は org.ippoan.employee.ohishi (Play の限定公開)。中身は同じで、ID と名前だけが違う。
 
-release は、環境変数 RELEASE_NOTES の文 (日本語、500 文字まで) を Play の「新機能」に付ける。
+release と promote-public は、環境変数 RELEASE_NOTES の文 (日本語、500 文字まで) を Play の「新機能」に付ける。
 鍵は環境変数 PLAY_TOKEN (短い時間だけ使える access token)。ログには出さない。
 """
 import json
@@ -62,6 +63,25 @@ def check_test_track(track):
         sys.exit(f"テストの枠ではない: {track}")
 
 
+def check_tested(edit, track, code):
+    """試した版だけを出す"""
+    if code not in released_codes(edit, track):
+        sys.exit(f"versionCode {code} は公開用の {track} に出ていない")
+
+
+def check_newer(edit, code):
+    """古い版へは戻さない (Play は小さい versionCode を配らない)。今の製品版の versionCode を返す"""
+    now = max(released_codes(edit, "production"), default=0)
+    if code <= now:
+        sys.exit(f"製品版はもう versionCode {now}")
+    return now
+
+
+def put_out_to_everyone(package, edit, code, now, notes):
+    put_out(edit, "production", code, releaseNotes=notes)
+    print(f"{package}: 製品版に versionCode {code} を出した (前は {now})")
+
+
 def release_notes():
     text = os.environ.get("RELEASE_NOTES", "").strip()
     if not text:
@@ -82,19 +102,23 @@ def upload(file, track):
 def release(code, file, public_track):
     check_test_track(public_track)
     notes = release_notes()
-    # 試した版だけを出す。公開用の edit は読むだけで、commit しない
-    if code not in released_codes(open_edit(PUBLIC), public_track):
-        sys.exit(f"versionCode {code} は公開用の {public_track} に出ていない")
+    # 公開用の edit は読むだけで、commit しない
+    check_tested(open_edit(PUBLIC), public_track, code)
     edit = open_edit(COMPANY)
-    # 古い版へは戻さない (Play は小さい versionCode を配らない)
-    now = max(released_codes(edit, "production"), default=0)
-    if code <= now:
-        sys.exit(f"製品版はもう versionCode {now}")
+    now = check_newer(edit, code)
     sent = send(edit, "apks", file, "application/vnd.android.package-archive")
     if sent != code:
         sys.exit(f"APK の versionCode が {sent} で、{code} ではない")
-    put_out(edit, "production", code, releaseNotes=notes)
-    print(f"{COMPANY}: 製品版に versionCode {code} を出した (前は {now})")
+    put_out_to_everyone(COMPANY, edit, code, now, notes)
+
+
+def promote_public(code, public_track):
+    check_test_track(public_track)
+    notes = release_notes()
+    edit = open_edit(PUBLIC)
+    check_tested(edit, public_track, code)
+    now = check_newer(edit, code)
+    put_out_to_everyone(PUBLIC, edit, code, now, notes)
 
 
 if __name__ == "__main__":
@@ -103,5 +127,7 @@ if __name__ == "__main__":
         upload(args[1], args[2])
     elif len(args) == 4 and args[0] == "release" and args[1].isdigit():
         release(int(args[1]), args[2], args[3])
+    elif len(args) == 3 and args[0] == "promote-public" and args[1].isdigit():
+        promote_public(int(args[1]), args[2])
     else:
         sys.exit(__doc__)
