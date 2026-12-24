@@ -13,6 +13,7 @@ APPS = "/androidpublisher/v3/applications"
 
 
 NOTES = "点呼の画面を見やすくしました\n不具合を直しました"
+WITH_NOTES = {"releaseNotes": [{"language": "ja-JP", "text": NOTES}]}
 
 
 def track(*codes, status="completed", **extra):
@@ -71,7 +72,7 @@ class PlayTest(unittest.TestCase):
             ("PUT", f"{APPS}/{PUBLIC}/edits/E/tracks/internal"),
             ("POST", f"{APPS}/{PUBLIC}/edits/E:commit"),
         ])
-        self.assertEqual(fake.bodies, [(b"app", "application/octet-stream"), {"track": "internal", **track(40)}])
+        self.assertEqual(fake.bodies, [(b"app", "application/octet-stream"), {"track": "internal", **track(40, **WITH_NOTES)}])
 
     def test_refuses_a_track_that_is_not_for_testing(self):
         for work in [
@@ -96,19 +97,27 @@ class PlayTest(unittest.TestCase):
         ])
         self.assertEqual(fake.bodies, [
             (b"app", "application/vnd.android.package-archive"),
-            {"track": "production", **track(40, releaseNotes=[{"language": "ja-JP", "text": NOTES}])}])
+            {"track": "production", **track(40, **WITH_NOTES)}])
         self.assertEqual(out, "org.ippoan.employee.ohishi: 製品版に versionCode 40 を出した (前は 33)")
 
-    def test_release_refuses_empty_or_long_notes_before_calling_play(self):
+    def test_refuses_empty_or_long_notes_before_calling_play(self):
         tracks = {(PUBLIC, "internal"): track(40)}
+        works = [lambda: play.upload(self.file, "internal"), lambda: play.release(40, self.file, "internal")]
         for name, text in [("空", ""), ("空白だけ", " \n "), ("501 文字", "あ" * 501)]:
             with self.subTest(name):
                 self.set_notes(text)
-                fake = Fake(tracks)
-                self.refused(fake, lambda: play.release(40, self.file, "internal"))
-                self.assertEqual(fake.calls, [])
+                for work in works:
+                    fake = Fake(tracks)
+                    self.refused(fake, work)
+                    self.assertEqual(fake.calls, [])
         self.set_notes("あ" * 500)
-        self.run_with(Fake(tracks), lambda: play.release(40, self.file, "internal"))
+        for work in works:
+            self.run_with(Fake(tracks), work)
+
+    def test_the_notes_file_for_the_test_track_can_be_sent(self):
+        with open(os.path.join(os.path.dirname(__file__), "..", "release-notes.txt"), encoding="utf-8") as f:
+            self.set_notes(f.read())
+        play.release_notes()
 
     def test_release_refuses_untested_or_old_versions_before_uploading(self):
         tested = {(PUBLIC, "internal"): track(40)}

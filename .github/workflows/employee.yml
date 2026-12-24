@@ -139,4 +139,8 @@ jobs:
         env:
           PLAY_TOKEN: ${{ steps.google.outputs.access_token }}
           TRACK: ${{ vars.PLAY_PUBLIC_TRACK }}
-        run: python3 phone/ci/play.py upload employee-release.aab "$TRACK" | tee -a "$GITHUB_STEP_SUMMARY"
+        # 「新機能」に出す文は phone/release-notes.txt。無ければここで止まる (export と 1 行にすると止まらない)
+        run: |
+          RELEASE_NOTES=$(cat phone/release-notes.txt)
+          export RELEASE_NOTES
+          python3 phone/ci/play.py upload employee-release.aab "$TRACK" | tee -a "$GITHUB_STEP_SUMMARY"
