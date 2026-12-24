@@ -1,7 +1,7 @@
 name: 社員アプリ
 
 # 社員アプリ (phone/ の :employee。AlcoholChecker とは別のビルド) の試験と release APK。PR では artifact に置くだけ。
-# master に入った会社用の APK は、Play の**テスト版**にだけ自動で上げる (全員に出すのは employee-play-promote.yml を手で動かしたとき)。
+# master に入った会社用の APK と公開用の AAB は、Play の**テスト版**にだけ自動で上げる (会社用を全員に出すのは employee-play-promote.yml を手で動かしたとき)。
 # AlcoholChecker の release.yml とは別で、GitHub Release・gh-pages・端末への OTA には触れない。
 on:
   push:
@@ -108,8 +108,8 @@ jobs:
           path: phone/employee/build/outputs/apk/release/employee-release.apk
           if-no-files-found: error
 
-  # 会社用の APK を Play のテスト版へ。鍵は置かず、master のこの workflow だけが借りられる (Google 側で ref を縛る)。
-  # PLAY_* の変数が無い間は何もしない
+  # 会社用の APK と公開用の AAB を Play のテスト版へ。鍵は置かず、master のこの workflow だけが借りられる (Google 側で ref を縛る)。
+  # PLAY_SERVICE_ACCOUNT の変数が無い間は何もしない。PLAY_PUBLIC_TRACK が無い間は、公開用だけを飛ばす
   play-test:
     name: Play のテスト版へ
     needs: build
@@ -139,4 +139,15 @@ jobs:
         env:
           PLAY_TOKEN: ${{ steps.google.outputs.access_token }}
           TRACK: ${{ vars.PLAY_TEST_TRACK }}
-        run: python3 phone/ci/play.py upload employee-release.apk "$TRACK" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: python3 phone/ci/play.py upload org.ippoan.employee.ohishi employee-release.apk "$TRACK" | tee -a "$GITHUB_STEP_SUMMARY"
+      # 公開用 (別の Play Console の別のアプリ)
+      - if: vars.PLAY_PUBLIC_TRACK != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: employee-public-aab
+      - if: vars.PLAY_PUBLIC_TRACK != ''
+        shell: bash
+        env:
+          PLAY_TOKEN: ${{ steps.google.outputs.access_token }}
+          TRACK: ${{ vars.PLAY_PUBLIC_TRACK }}
+        run: python3 phone/ci/play.py upload org.ippoan.employee employee-release.aab "$TRACK" | tee -a "$GITHUB_STEP_SUMMARY"
