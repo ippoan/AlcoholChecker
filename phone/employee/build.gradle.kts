@@ -8,7 +8,7 @@ val releaseKeystore = file("release.keystore")
 
 android {
     namespace = "org.ippoan.employee"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         // 配った後は変えられない。この ID は公開用に取っておき、会社用 (Play の限定公開。後から一般公開にできず、消しても ID は
@@ -21,7 +21,7 @@ android {
         minSdk = 28
         // 携帯はどれも ARM。画面の共有の部品 (WebRTC) が大きいので、x86 の分を入れない
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
-        targetSdk = 34
+        targetSdk = 36
         // CI の run_number。組むたびに 1 つ上がり、版の名前も 0.0.1 ずつ上がる (4 回目 = 0.1.1。3 回目までは手で付けていた)
         val build = System.getenv("EMPLOYEE_VERSION_CODE")?.toInt() ?: 1
         versionCode = build
