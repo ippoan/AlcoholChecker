@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """社員アプリを Google Play Developer API で配る。
 
-  play.py upload <package> <file> <枠>          APK / AAB を上げて、枠 (internal = 内部テスト、alpha = クローズドテスト) に出す
-  play.py promote <package> <枠> <versionCode>  その枠に出ている版を、上げ直さずに製品版へ出す
+  play.py upload <AAB> <枠>                             公開用の AAB を上げて、テストの枠 (internal = 内部テスト、alpha = クローズドテスト) に出す
+  play.py release <versionCode> <APK> <公開用の枠>      公開用のその枠で試した版と同じ番号の会社用の APK を、会社用の製品版へ直接出す
 
-package は org.ippoan.employee.ohishi (会社用、Play の限定公開) か org.ippoan.employee (公開用。新しい公開アプリは AAB だけ)。
+公開用は org.ippoan.employee、会社用は org.ippoan.employee.ohishi (Play の限定公開)。中身は同じで、ID と名前だけが違う。
 
 鍵は環境変数 PLAY_TOKEN (短い時間だけ使える access token)。ログには出さない。
 """
@@ -14,14 +14,9 @@ import sys
 import urllib.error
 import urllib.request
 
-PACKAGES = ("org.ippoan.employee.ohishi", "org.ippoan.employee")
+PUBLIC, COMPANY = "org.ippoan.employee", "org.ippoan.employee.ohishi"
 API = "https://androidpublisher.googleapis.com"
 TEST_TRACKS = ("internal", "alpha")
-# 拡張子 → (上げる口, Content-Type)
-UPLOADS = {
-    ".apk": ("apks", "application/vnd.android.package-archive"),
-    ".aab": ("bundles", "application/octet-stream"),
-}
 
 
 def call(method, path, body=None, raw=None, kind="application/json"):
@@ -36,59 +31,65 @@ def call(method, path, body=None, raw=None, kind="application/json"):
         sys.exit(f"{method} {path.split('?')[0]}: HTTP {e.code}\n{e.read().decode(errors='replace')[:2000]}")
 
 
-def app_path(package):
-    if package not in PACKAGES:
-        sys.exit(f"社員アプリの package ではない: {package}")
-    return f"/androidpublisher/v3/applications/{package}"
+def open_edit(package):
+    app = f"/androidpublisher/v3/applications/{package}"
+    return f"{app}/edits/" + call("POST", f"{app}/edits", {})["id"]
 
 
-def release(code):
-    return {"releases": [{"versionCodes": [str(code)], "status": "completed"}]}
-
-
-def released_codes(track):
-    """枠で配り終えた版 (途中・下書きは数えない)"""
-    return {int(c) for r in track.get("releases", []) if r.get("status") == "completed" for c in r.get("versionCodes", [])}
-
-
-def upload(package, file, track):
-    app = app_path(package)
-    if track not in TEST_TRACKS:
-        sys.exit(f"テストの枠ではない: {track}")
-    extension = os.path.splitext(file)[1]
-    if extension not in UPLOADS:
-        sys.exit(f"APK でも AAB でもない: {file}")
-    port, kind = UPLOADS[extension]
+def send(edit, port, file, kind):
+    """ファイルを上げて、Play が読み取った versionCode を返す"""
     with open(file, "rb") as f:
-        content = f.read()
-    edit = call("POST", f"{app}/edits", {})["id"]
-    code = call("POST", f"/upload{app}/edits/{edit}/{port}?uploadType=media", raw=content, kind=kind)["versionCode"]
-    call("PUT", f"{app}/edits/{edit}/tracks/{track}", {"track": track, **release(code)})
-    call("POST", f"{app}/edits/{edit}:commit")
-    print(f"{package}: {track} に versionCode {code} を出した")
+        return call("POST", f"/upload{edit}/{port}?uploadType=media", raw=f.read(), kind=kind)["versionCode"]
 
 
-def promote(package, track, code):
-    app = app_path(package)
+def put_out(edit, track, code):
+    call("PUT", f"{edit}/tracks/{track}", {
+        "track": track, "releases": [{"versionCodes": [str(code)], "status": "completed"}],
+    })
+    call("POST", f"{edit}:commit")
+
+
+def released_codes(edit, track):
+    """枠で配り終えた版 (途中・下書きは数えない)"""
+    releases = call("GET", f"{edit}/tracks/{track}").get("releases", [])
+    return {int(c) for r in releases if r.get("status") == "completed" for c in r.get("versionCodes", [])}
+
+
+def check_test_track(track):
     if track not in TEST_TRACKS:
         sys.exit(f"テストの枠ではない: {track}")
-    edit = call("POST", f"{app}/edits", {})["id"]
-    # 試した版だけを出す。古い版へ戻すこともしない (Play は小さい versionCode を配らない)
-    if code not in released_codes(call("GET", f"{app}/edits/{edit}/tracks/{track}")):
-        sys.exit(f"versionCode {code} は {track} に出ていない")
-    now = max(released_codes(call("GET", f"{app}/edits/{edit}/tracks/production")), default=0)
+
+
+def upload(file, track):
+    check_test_track(track)
+    edit = open_edit(PUBLIC)
+    code = send(edit, "bundles", file, "application/octet-stream")
+    put_out(edit, track, code)
+    print(f"{PUBLIC}: {track} に versionCode {code} を出した")
+
+
+def release(code, file, public_track):
+    check_test_track(public_track)
+    # 試した版だけを出す。公開用の edit は読むだけで、commit しない
+    if code not in released_codes(open_edit(PUBLIC), public_track):
+        sys.exit(f"versionCode {code} は公開用の {public_track} に出ていない")
+    edit = open_edit(COMPANY)
+    # 古い版へは戻さない (Play は小さい versionCode を配らない)
+    now = max(released_codes(edit, "production"), default=0)
     if code <= now:
         sys.exit(f"製品版はもう versionCode {now}")
-    call("PUT", f"{app}/edits/{edit}/tracks/production", {"track": "production", **release(code)})
-    call("POST", f"{app}/edits/{edit}:commit")
-    print(f"{package}: 製品版に versionCode {code} を出した (前は {now})")
+    sent = send(edit, "apks", file, "application/vnd.android.package-archive")
+    if sent != code:
+        sys.exit(f"APK の versionCode が {sent} で、{code} ではない")
+    put_out(edit, "production", code)
+    print(f"{COMPANY}: 製品版に versionCode {code} を出した (前は {now})")
 
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    if len(args) == 4 and args[0] == "upload":
-        upload(args[1], args[2], args[3])
-    elif len(args) == 4 and args[0] == "promote" and args[3].isdigit():
-        promote(args[1], args[2], int(args[3]))
+    if len(args) == 3 and args[0] == "upload":
+        upload(args[1], args[2])
+    elif len(args) == 4 and args[0] == "release" and args[1].isdigit():
+        release(int(args[1]), args[2], args[3])
     else:
         sys.exit(__doc__)

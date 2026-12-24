@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 import play
 
 COMPANY, PUBLIC = "org.ippoan.employee.ohishi", "org.ippoan.employee"
+APPS = "/androidpublisher/v3/applications"
 
 
 def track(*codes, status="completed"):
@@ -16,82 +17,95 @@ def track(*codes, status="completed"):
 
 
 class Fake:
-    """呼ばれた順を覚え、枠の中身を返す"""
+    """呼ばれた順を覚え、(package, 枠) の中身を返す。上げたファイルの versionCode は sent"""
 
-    def __init__(self, tracks):
-        self.tracks, self.calls, self.packages, self.uploads = tracks, [], set(), []
+    def __init__(self, tracks, sent=40):
+        self.tracks, self.sent, self.calls, self.bodies = tracks, sent, [], []
 
     def __call__(self, method, path, body=None, raw=None, kind="application/json"):
-        package, rest = path.split("/applications/")[1].split("/", 1)
-        self.packages.add(package)
-        self.calls.append((method, f"/{rest}", body))
+        self.calls.append((method, path))
         if raw is not None:
-            self.uploads.append((path, kind))
+            self.bodies.append((raw, kind))
+            return {"versionCode": self.sent}
+        if method == "PUT":
+            self.bodies.append(body)
         if path.endswith("/edits"):
             return {"id": "E"}
-        if raw is not None:
-            return {"versionCode": 40}
-        return self.tracks.get(path.rsplit("/", 1)[1], {}) if method == "GET" else {}
-
-    def written(self):
-        return [(p, b) for m, p, b in self.calls if m == "PUT"], [p for _, p, _ in self.calls if p.endswith(":commit")]
+        package, name = path.split("/applications/")[1].split("/edits/E/tracks/") if method == "GET" else ("", "")
+        return self.tracks.get((package, name), {})
 
 
 class PlayTest(unittest.TestCase):
-    def run_with(self, tracks, work):
-        fake = Fake(tracks)
-        with mock.patch.object(play, "call", fake), mock.patch("builtins.print"):
+    def setUp(self):
+        file = tempfile.NamedTemporaryFile()
+        self.addCleanup(file.close)
+        file.write(b"app")
+        file.flush()
+        self.file = file.name
+
+    def run_with(self, fake, work):
+        with mock.patch.object(play, "call", fake), mock.patch("builtins.print") as out:
             work()
-        return fake
+        return out.call_args.args[0]
 
-    def test_upload_goes_to_the_test_track_only(self):
-        with tempfile.NamedTemporaryFile(suffix=".apk") as apk:
-            puts, commits = self.run_with({}, lambda: play.upload(COMPANY, apk.name, "internal")).written()
-            self.assertEqual(puts, [("/edits/E/tracks/internal", {"track": "internal", **play.release(40)})])
-            self.assertEqual(commits, ["/edits/E:commit"])
-            with self.assertRaises(SystemExit):
-                self.run_with({}, lambda: play.upload(COMPANY, apk.name, "production"))
+    def refused(self, fake, work):
+        with mock.patch.object(play, "call", fake), self.assertRaises(SystemExit):
+            work()
+        self.assertEqual([c for c in fake.calls if c[0] == "PUT" or c[1].endswith(":commit")], [])
 
-    def test_upload_picks_the_endpoint_by_extension(self):
-        for package, suffix, port, kind in [
-            (COMPANY, ".apk", "apks", "application/vnd.android.package-archive"),
-            (PUBLIC, ".aab", "bundles", "application/octet-stream"),
+    def test_upload_sends_the_public_bundle_to_the_test_track(self):
+        fake = Fake({})
+        self.run_with(fake, lambda: play.upload(self.file, "internal"))
+        self.assertEqual(fake.calls, [
+            ("POST", f"{APPS}/{PUBLIC}/edits"),
+            ("POST", f"/upload{APPS}/{PUBLIC}/edits/E/bundles?uploadType=media"),
+            ("PUT", f"{APPS}/{PUBLIC}/edits/E/tracks/internal"),
+            ("POST", f"{APPS}/{PUBLIC}/edits/E:commit"),
+        ])
+        self.assertEqual(fake.bodies, [(b"app", "application/octet-stream"), {"track": "internal", **track(40)}])
+
+    def test_refuses_a_track_that_is_not_for_testing(self):
+        for work in [
+            lambda: play.upload(self.file, "production"),
+            lambda: play.release(40, self.file, "production"),
         ]:
-            with tempfile.NamedTemporaryFile(suffix=suffix) as file:
-                fake = self.run_with({}, lambda: play.upload(package, file.name, "internal"))
-            self.assertEqual(fake.uploads, [
-                (f"/upload/androidpublisher/v3/applications/{package}/edits/E/{port}?uploadType=media", kind)])
-            self.assertEqual(fake.packages, {package})
+            fake = Fake({(PUBLIC, "production"): track(40)})
+            self.refused(fake, work)
+            self.assertEqual(fake.calls, [])
 
-    def test_refuses_unknown_package_or_extension(self):
-        fake = Fake({"internal": track(40)})
-        with tempfile.NamedTemporaryFile(suffix=".apk") as apk, tempfile.NamedTemporaryFile(suffix=".zip") as other:
-            for work in [
-                lambda: play.upload("org.ippoan.other", apk.name, "internal"),
-                lambda: play.upload(COMPANY, other.name, "internal"),
-                lambda: play.promote("org.ippoan.other", "internal", 40),
-            ]:
-                with mock.patch.object(play, "call", fake), self.assertRaises(SystemExit):
-                    work()
-        self.assertEqual(fake.calls, [])
+    def test_release_writes_only_the_company_production_track(self):
+        fake = Fake({(PUBLIC, "internal"): track(40), (COMPANY, "production"): track(33)})
+        out = self.run_with(fake, lambda: play.release(40, self.file, "internal"))
+        self.assertEqual(fake.calls, [
+            ("POST", f"{APPS}/{PUBLIC}/edits"),
+            ("GET", f"{APPS}/{PUBLIC}/edits/E/tracks/internal"),
+            ("POST", f"{APPS}/{COMPANY}/edits"),
+            ("GET", f"{APPS}/{COMPANY}/edits/E/tracks/production"),
+            ("POST", f"/upload{APPS}/{COMPANY}/edits/E/apks?uploadType=media"),
+            ("PUT", f"{APPS}/{COMPANY}/edits/E/tracks/production"),
+            ("POST", f"{APPS}/{COMPANY}/edits/E:commit"),
+        ])
+        self.assertEqual(fake.bodies, [
+            (b"app", "application/vnd.android.package-archive"), {"track": "production", **track(40)}])
+        self.assertEqual(out, "org.ippoan.employee.ohishi: 製品版に versionCode 40 を出した (前は 33)")
 
-    def test_promote_moves_the_tested_version(self):
-        tracks = {"internal": track(40), "production": track(33)}
-        puts, commits = self.run_with(tracks, lambda: play.promote(COMPANY, "internal", 40)).written()
-        self.assertEqual(puts, [("/edits/E/tracks/production", {"track": "production", **play.release(40)})])
-        self.assertEqual(len(commits), 1)
-
-    def test_promote_refuses_untested_or_old_versions(self):
-        for tracks, code in [
-            ({"internal": track(40)}, 41),
-            ({"internal": track(40, status="draft")}, 40),
-            ({"internal": track(40), "production": track(40)}, 40),
-            ({"internal": track(40), "production": track(41)}, 40),
+    def test_release_refuses_untested_or_old_versions_before_uploading(self):
+        tested = {(PUBLIC, "internal"): track(40)}
+        for name, tracks in [
+            ("公開用で試していない", {(PUBLIC, "internal"): track(39), (COMPANY, "internal"): track(40)}),
+            ("下書きのまま", {(PUBLIC, "internal"): track(40, status="draft")}),
+            ("今の製品版と同じ", {**tested, (COMPANY, "production"): track(40)}),
+            ("今の製品版より古い", {**tested, (COMPANY, "production"): track(41)}),
         ]:
-            fake = Fake(tracks)
-            with mock.patch.object(play, "call", fake), self.assertRaises(SystemExit):
-                play.promote(COMPANY, "internal", code)
-            self.assertEqual(fake.written(), ([], []))
+            with self.subTest(name):
+                fake = Fake(tracks)
+                self.refused(fake, lambda: play.release(40, self.file, "internal"))
+                self.assertEqual(fake.bodies, [])
+
+    def test_release_does_not_commit_another_version(self):
+        fake = Fake({(PUBLIC, "internal"): track(40)}, sent=39)
+        self.refused(fake, lambda: play.release(40, self.file, "internal"))
+        self.assertEqual(len(fake.bodies), 1)
 
 
 if __name__ == "__main__":
