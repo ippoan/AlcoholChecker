@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 社員証 (顔と 2 行の文字) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M32,38h44a4,4 0,0 1,4 4v24a4,4 0,0 1,-4 4h-44a4,4 0,0 1,-4 -4v-24a4,4 0,0 1,4 -4z" />
+    <path
+        android:fillColor="@color/primary"
+        android:pathData="M42,45a5,5 0,1 1,0 10a5,5 0,1 1,0 -10zM34,64a8,7 0,0 1,16 0zM56,47h18v4h-18zM56,57h12v4h-12z" />
+</vector>

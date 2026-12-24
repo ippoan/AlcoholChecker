@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">社員アプリ</string>
+    <string name="guide">登録できます。キオスクの「携帯の登録」で QR を出し、「登録用カメラ起動」で読んでください</string>
+    <string name="update">更新する (%s)</string>
+    <string name="update_check">更新を確認</string>
+    <string name="update_checking">確かめています…</string>
+    <string name="version">版 %s</string>
+    <string name="scan">登録用カメラ起動</string>
+    <string name="support">サポートを受ける</string>
+    <string name="guide_unavailable">この携帯では登録を受け取れません。Google Play 開発者サービスを更新してから、開き直してください (%s)</string>
+    <string name="registered">社員証</string>
+    <string name="permission_missing">「付近のデバイス」が許可されていません。許可するまで、この携帯を置いて使うことができません</string>
+    <string name="permission_fix">許可する</string>
+    <string name="permission_steps">「権限」→「付近のデバイス」→「許可」の順に押してください</string>
+    <string name="back">← 戻る</string>
+    <string name="contacts">連絡先</string>
+    <string name="contacts_search">名前・よみがな・電話番号で探す</string>
+    <string name="contacts_loading">読んでいます…</string>
+    <string name="contacts_refresh">今すぐ更新</string>
+    <string name="contacts_refreshing">確かめています…</string>
+    <string name="contacts_updated">新しい連絡先に入れ替えました</string>
+    <string name="contacts_latest">最新です</string>
+    <string name="contacts_none">見つかりません</string>
+    <string name="contacts_failed">連絡先を読めませんでした。通信を確かめて、もう一度お試しください</string>
+    <string name="contacts_not_registered">この携帯の登録が取り消されています。キオスクの「携帯の登録」でもう一度登録してください</string>
+    <string name="contacts_retry">もう一度読む</string>
+    <string name="caller_off">着信の名前: 社員から電話が来たときに、名前を出せます</string>
+    <string name="caller_no_notification">着信の名前: 通知が切れているので出ません</string>
+    <string name="caller_on">着信の名前: 出ます</string>
+    <string name="caller_use">使う</string>
+    <string name="caller_change">着信の名前の設定を変える</string>
+    <string name="caller_channel">着信の名前</string>
+    <string name="caller_title">%s さんからの電話</string>
+    <string name="contact_no_phone">電話番号なし</string>
+    <string name="contact_dial">電話</string>
+    <string name="contact_no_dialer">この携帯では、電話のアプリを開けません</string>
+    <string name="contact_talk">LINE WORKS</string>
+    <string name="contact_save">電話帳に保存</string>
+    <string name="contact_no_lineworks">LINE WORKS のアプリを開けませんでした。Play ストアで「LINE WORKS」を入れて、ログインしてください</string>
+    <string name="contact_no_phonebook">この携帯では、連絡先を追加する画面を開けません</string>
+    <string name="open_settings">設定を開く</string>
+    <string name="unregister">この携帯の登録を消す</string>
+</resources>
