@@ -56,15 +56,19 @@ object Contacts {
      */
     @Throws(IOException::class)
     fun sync(context: Context): List<Contact>? {
-        val json = try {
+        val fetched = try {
             fetch(context)
         } catch (e: NotRegistered) {
             forget(context)
             throw e
         }
-        if (json == ContactsStore.load(context)) return null
-        val contacts = try {
-            parse(json)
+        val saved = ContactsStore.load(context)
+        val json: String
+        val contacts: List<Contact>
+        try {
+            json = keepOwner(fetched, saved)
+            if (json == saved) return null
+            contacts = parse(json)
         } catch (e: JSONException) {
             throw IOException("連絡先の応答の形が違う", e)
         }
@@ -115,6 +119,14 @@ object Contacts {
                 (0 until phones.length()).map(phones::getString)
             )
         }
+    }
+
+    /** 登録した本人の名前は、最初に受け取った物を登録を消すまで変えない (ユーザーの決定 2026-12-24)。連絡先だけを新しくする */
+    @Throws(JSONException::class)
+    internal fun keepOwner(json: String, saved: String?): String {
+        val name = saved?.let(::parseOwner) ?: return json
+        if (name == parseOwner(json)) return json
+        return JSONObject(json).put("owner", JSONObject().put("name", name)).toString()
     }
 
     /** 応答の `owner.name`。送らない会社・形が違うときは null */

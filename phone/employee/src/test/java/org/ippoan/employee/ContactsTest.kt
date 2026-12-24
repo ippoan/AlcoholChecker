@@ -29,6 +29,21 @@ class ContactsTest {
     }
 
     @Test
+    fun theFirstOwnerNameStays() {
+        val first = """{"owner":{"name":"乙 花子"},"contacts":[]}"""
+        val renamed = """{"owner":{"name":"丙 花子"},"contacts":[{"name":"甲","phones":[]}]}"""
+        val kept = Contacts.keepOwner(renamed, first)
+        assertEquals("乙 花子", Contacts.parseOwner(kept))
+        assertEquals(1, Contacts.parse(kept).size)
+        // 名前の無い応答が来ても残る。同じ応答なら、控えと同じ物のまま (毎回「新しくなった」にしない)
+        assertEquals("乙 花子", Contacts.parseOwner(Contacts.keepOwner("""{"contacts":[]}""", first)))
+        assertEquals(kept, Contacts.keepOwner(renamed, kept))
+        // 登録し直すと控えが消えているので、新しい名前になる
+        assertEquals(renamed, Contacts.keepOwner(renamed, null))
+        assertEquals(renamed, Contacts.keepOwner(renamed, """{"contacts":[]}"""))
+    }
+
+    @Test
     fun findsByNameOrNumber() {
         val contact = Contact("甲 太郎", "コウ タロウ", null, listOf("09000000001"))
         for (query in listOf("", "甲太", "太郎", "甲 太郎", "090-0000", "0001", "こうた", "コウ", "たろう")) {
