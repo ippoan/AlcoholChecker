@@ -1,7 +1,9 @@
 package org.ippoan.phonetenko
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PhoneTenkoOfferTest {
@@ -40,5 +42,16 @@ class PhoneTenkoOfferTest {
         assertNull(parse("""{"protocol":"openid4vci-v1"}"""))
         assertNull(PhoneTenkoOffer.parse("ただの文字"))
         assertNull(PhoneTenkoOffer.parse("{}"))
+    }
+
+    @Test
+    fun isFromOnlyTheSameOrigin() {
+        val offer = PhoneTenkoOffer.parse("""{"requests":[${request()}]}""")!!
+        assertTrue(offer.isFrom("https://alc.ippoan.org"))
+        assertTrue(offer.isFrom("https://alc.ippoan.org/"))
+        listOf(
+            null, "", "https://alc.ippoan.org//", "https://ALC.ippoan.org", "https://other.example.co.jp",
+            "https://alc.ippoan.org:8443", "http://alc.ippoan.org", "https://alc.ippoan.org.evil.example"
+        ).forEach { assertFalse("$it", offer.isFrom(it)) }
     }
 }
