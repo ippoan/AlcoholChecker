@@ -1,5 +1,8 @@
 package org.ippoan.phonetenko
 
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
 /** 「携帯で点呼」の電波と署名の形 (ippoan/alc-app#1237)。点呼端末・サーバーと同じ並びにする。 */
 internal object PhoneTenkoProtocol {
     const val VALUE_LENGTH = 8
@@ -10,7 +13,9 @@ internal object PhoneTenkoProtocol {
     val CALL_MAGIC = "ALCT".toByteArray(Charsets.US_ASCII)
     private val ANSWER_MAGIC = "ALCR".toByteArray(Charsets.US_ASCII)
 
-    private val ANSWER_PURPOSE = "alc-phone-tenko-v1".toByteArray(Charsets.US_ASCII)
+    private val ANSWER_PURPOSE = "alc-phone-tenko-v2".toByteArray(Charsets.US_ASCII)
+    private val ANSWER_STATUS = "status".toByteArray(Charsets.US_ASCII)
+    private val ANSWER_MAC = "mac".toByteArray(Charsets.US_ASCII)
     private const val UNREGISTER_PURPOSE = "alc-phone-unregister-v1"
     private const val SUPPORT_PURPOSE = "alc-phone-support-v1"
     private const val STATUS_PURPOSE = "alc-phone-status-v1"
@@ -26,13 +31,35 @@ internal object PhoneTenkoProtocol {
     fun status(screenOn: Boolean, batteryPercent: Int): Byte =
         ((if (screenOn) 0x80 else 0) or batteryPercent.coerceIn(0, 100)).toByte()
 
-    /** "ALCR" 4 + 状態 1 + 乱数 4 + 署名の先頭 12。[hmac] は携帯の鍵の HMAC-SHA256。 */
-    fun answer(value: ByteArray, status: Byte, nonce: ByteArray, hmac: (ByteArray) -> ByteArray): ByteArray =
-        ANSWER_MAGIC + status + nonce + answerMac(value, status, nonce, hmac)
+    /** 暗号化した状態と、その署名の先頭 12 バイト。 */
+    class SealedStatus(val status: Byte, val mac: ByteArray)
 
-    /** 答えの署名の先頭 12 バイト。電波と NFC ([PhoneTenkoApdu]) で同じ形。 */
-    fun answerMac(value: ByteArray, status: Byte, nonce: ByteArray, hmac: (ByteArray) -> ByteArray): ByteArray =
-        hmac(ANSWER_PURPOSE + value + status + nonce).copyOf(MAC_LENGTH)
+    /** "ALCR" 4 + 暗号化した状態 1 + 乱数 4 + 署名の先頭 12。[hmac] は携帯の鍵の HMAC-SHA256。 */
+    fun answer(value: ByteArray, status: Byte, nonce: ByteArray, hmac: (ByteArray) -> ByteArray): ByteArray {
+        val sealed = sealStatus(value, status, nonce, hmac)
+        return ANSWER_MAGIC + sealed.status + nonce + sealed.mac
+    }
+
+    /**
+     * 状態を暗号化して署名する。電波と NFC ([PhoneTenkoApdu]) で同じ形。
+     * [hmac] (Keystore) は遅く、かざす間に間に合わなくなるので 1 回だけ呼び、残りはその結果を鍵にメモリの中で計算する。
+     */
+    fun sealStatus(
+        value: ByteArray,
+        status: Byte,
+        nonce: ByteArray,
+        hmac: (ByteArray) -> ByteArray
+    ): SealedStatus {
+        val secret = hmac(ANSWER_PURPOSE + value + nonce)
+        try {
+            val mac = Mac.getInstance(PhoneTenkoStore.HMAC)
+            mac.init(SecretKeySpec(secret, PhoneTenkoStore.HMAC))
+            val encrypted = (status.toInt() xor mac.doFinal(ANSWER_STATUS)[0].toInt()).toByte()
+            return SealedStatus(encrypted, mac.doFinal(ANSWER_MAC + encrypted).copyOf(MAC_LENGTH))
+        } finally {
+            secret.fill(0)
+        }
+    }
 
     /** 本人の削除の署名 (全 32 バイト)。 */
     fun unregisterMac(tenantId: String, phoneId: String, hmac: (ByteArray) -> ByteArray): ByteArray =

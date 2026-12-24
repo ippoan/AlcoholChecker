@@ -46,10 +46,11 @@ internal object PhoneTenkoApdu {
         }
     }
 
-    /** 状態 1 + 署名の先頭 12 + 90 00。[hmac] は携帯の鍵の HMAC-SHA256。 */
-    fun answer(command: Command.Sign, status: Byte, hmac: (ByteArray) -> ByteArray): ByteArray =
-        byteArrayOf(status) +
-            PhoneTenkoProtocol.answerMac(command.value, status, command.nonce, hmac) + OK
+    /** 暗号化した状態 1 + 署名の先頭 12 + 90 00。[hmac] は携帯の鍵の HMAC-SHA256。 */
+    fun answer(command: Command.Sign, status: Byte, hmac: (ByteArray) -> ByteArray): ByteArray {
+        val sealed = PhoneTenkoProtocol.sealStatus(command.value, status, command.nonce, hmac)
+        return byteArrayOf(sealed.status) + sealed.mac + OK
+    }
 
     /** ヘッダーと長さの後の [length] バイト。末尾の Le は有っても無くてもよい。長さが違えば null。 */
     private fun data(apdu: ByteArray, length: Int): ByteArray? {
