@@ -3,6 +3,7 @@ package org.ippoan.support
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -59,13 +60,7 @@ class SupportActivity : Activity() {
                 else -> register()
             }
         }
-        binding.inputSettings.setOnClickListener {
-            if (isGalaxy && tryOpen(Intent(SAMSUNG_INSTALLED_SERVICES))) return@setOnClickListener
-            openSettings(
-                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
-                "設定の画面を開けません。携帯の設定の「ユーザー補助」から開いてください"
-            )
-        }
+        binding.inputSettings.setOnClickListener { explainInput() }
         binding.appInfo.setOnClickListener {
             openSettings(
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
@@ -188,6 +183,27 @@ class SupportActivity : Activity() {
     /** OS が、ユーザー補助を初めはオンにさせない入れ方か (Android 13 から。Play から入れた物は止めない) */
     private fun mayBeRestricted() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         packageManager.getInstallSourceInfo(packageName).installingPackageName != PLAY_STORE
+
+    /**
+     * ユーザー補助の設定を開く前に、何のために使うかを見せて同意をもらう。同意するまで設定を開かない
+     * (Google Play の決まりでもある。設定の画面に出る説明では代わりにならない)
+     */
+    private fun explainInput() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.input_consent_title)
+            .setMessage(R.string.input_consent)
+            .setPositiveButton(R.string.input_consent_agree) { _, _ -> openInputSettings() }
+            .setNegativeButton(R.string.input_consent_decline, null)
+            .show()
+    }
+
+    private fun openInputSettings() {
+        if (isGalaxy && tryOpen(Intent(SAMSUNG_INSTALLED_SERVICES))) return
+        openSettings(
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+            "設定の画面を開けません。携帯の設定の「ユーザー補助」から開いてください"
+        )
+    }
 
     private val isGalaxy = Build.MANUFACTURER.equals("samsung", ignoreCase = true)
 
