@@ -1,6 +1,8 @@
 package org.ippoan.phonetenko
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
@@ -9,7 +11,8 @@ import javax.crypto.spec.SecretKeySpec
 class PhoneTenkoApduTest {
     private val select = "00a4040008f0414c4348434502"
     private val sign = "801000000c" + "0011223344556677" + "01020304"
-    private val mac = "1a664f74fa377b48d065d762"
+    private val encryptedStatus = "aa"
+    private val mac = "735ad0bc00e602a5237cc45c"
 
     private fun hmac(message: ByteArray): ByteArray = Mac.getInstance("HmacSHA256").run {
         init(SecretKeySpec(ByteArray(32) { it.toByte() }, "HmacSHA256"))
@@ -34,8 +37,8 @@ class PhoneTenkoApduTest {
 
     @Test
     fun signsAfterSelect() {
-        assertEquals("5a" + mac + "9000", reply(sign))
-        assertEquals("5a" + mac + "9000", reply(sign + "00"))
+        assertEquals(encryptedStatus + mac + "9000", reply(sign))
+        assertEquals(encryptedStatus + mac + "9000", reply(sign + "00"))
     }
 
     @Test
@@ -60,9 +63,28 @@ class PhoneTenkoApduTest {
 
     @Test
     fun bluetoothAnswerUsesTheSameMac() = assertEquals(
-        "414c4352" + "5a" + "01020304" + mac,
+        "414c4352" + encryptedStatus + "01020304" + mac,
         hex(PhoneTenkoProtocol.answer(bytes("0011223344556677"), 0x5a, bytes("01020304"), ::hmac))
     )
+
+    /** 携帯の鍵 (Keystore) は遅いので、答え 1 つに 1 回だけ。その結果は使い終わったら残さない。 */
+    @Test
+    fun usesThePhoneKeyOnceAndWipesTheResult() {
+        val results = mutableListOf<ByteArray>()
+        val counting = { message: ByteArray -> hmac(message).also { results += it } }
+        PhoneTenkoProtocol.answer(bytes("0011223344556677"), 0x5a, bytes("01020304"), counting)
+        assertEquals(1, results.size)
+        PhoneTenkoApdu.answer(PhoneTenkoApdu.parse(bytes(sign), true) as PhoneTenkoApdu.Command.Sign, 0x5a, counting)
+        assertEquals(2, results.size)
+        results.forEach { assertArrayEquals(ByteArray(32), it) }
+    }
+
+    @Test
+    fun encryptedStatusChangesWithTheNonce() {
+        fun encrypted(nonce: String) =
+            PhoneTenkoProtocol.sealStatus(bytes("0011223344556677"), 0x5a, bytes(nonce), ::hmac).status
+        assertNotEquals(encrypted("01020304"), encrypted("01020305"))
+    }
 
     @Test
     fun unregisterMac() = assertEquals(
