@@ -19,6 +19,12 @@ import android.view.View
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
+import com.google.android.gms.common.moduleinstall.InstallStatusListener
+import com.google.android.gms.common.moduleinstall.ModuleInstall
+import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
+import com.google.android.gms.common.moduleinstall.ModuleInstallStatusUpdate
+import com.google.android.gms.common.moduleinstall.ModuleInstallStatusUpdate.InstallState
+import com.google.mlkit.common.MlKitException
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
@@ -54,6 +60,16 @@ class MainActivity : Activity() {
         binding.support.setOnClickListener { startActivity(Intent(this, SupportActivity::class.java)) }
         binding.permissionFix.setOnClickListener { askPermissions(PERMISSION_BUTTON) }
         IssuanceRegistry.register(this) { Registration.onChange?.invoke() }
+        // これから登録する携帯では、ボタンを押す前に読み取りの部品を入れ始めておく
+        if (PhoneTenko.site(this) == null) {
+            moduleInstall.installModules(ModuleInstallRequest.newBuilder().addApi(scanner).build())
+                .addOnFailureListener { Log.w(TAG, "読み取りの部品を先に入れられない", it) }
+        }
+    }
+
+    override fun onDestroy() {
+        stopWaitingForScanner()
+        super.onDestroy()
     }
 
     override fun onStart() {
@@ -123,16 +139,74 @@ class MainActivity : Activity() {
         }
     }
 
+    private val scanner by lazy {
+        GmsBarcodeScanning.getClient(
+            this, GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+        )
+    }
+    private val moduleInstall by lazy { ModuleInstall.getClient(this) }
+
+    /** 読み取りの部品が入るのを待っている間だけある。 */
+    private var scannerWait: InstallStatusListener? = null
+
+    private fun stopWaitingForScanner() {
+        scannerWait?.let { moduleInstall.unregisterListener(it) }
+        scannerWait = null
+    }
+
+    /**
+     * 読み取りの部品は Google Play 開発者サービスが後から入れるので、初めての携帯にはまだ無いことがある。
+     * 無いまま開くと失敗するので、入るのを待ってから開く。待っている間にもう一度押されたら、頼み直す。
+     */
+    private fun scan() {
+        stopWaitingForScanner()
+        val wait = object : InstallStatusListener {
+            override fun onInstallStatusUpdated(update: ModuleInstallStatusUpdate) {
+                if (scannerWait !== this) return
+                when (update.installState) {
+                    InstallState.STATE_COMPLETED -> {
+                        stopWaitingForScanner()
+                        // ほかの画面を見ている間に、急にカメラを開かない
+                        if (inFront) startScan() else notice("カメラの準備ができました。「登録用カメラ起動」を押してください")
+                    }
+                    InstallState.STATE_FAILED, InstallState.STATE_CANCELED -> {
+                        stopWaitingForScanner()
+                        Log.w(TAG, "読み取りの部品が入らない (state=${update.installState} error=${update.errorCode})")
+                        notice("カメラの準備ができませんでした。通信を確かめて、もう一度押すか、携帯のカメラのアプリで QR を読んでください")
+                    }
+                }
+            }
+        }
+        scannerWait = wait
+        moduleInstall.installModules(ModuleInstallRequest.newBuilder().addApi(scanner).setListener(wait).build())
+            .addOnSuccessListener {
+                if (scannerWait !== wait) return@addOnSuccessListener
+                if (it.areModulesAlreadyInstalled()) {
+                    stopWaitingForScanner()
+                    startScan()
+                } else {
+                    notice("カメラを準備しています。終わると自動で開きます。進まないときは、通信を確かめて、もう一度押してください")
+                }
+            }
+            .addOnFailureListener {
+                if (scannerWait !== wait) return@addOnFailureListener
+                stopWaitingForScanner()
+                Log.w(TAG, "読み取りの部品を確かめられない", it)
+                startScan() // 確かめられないだけで、部品はあるかもしれない
+            }
+    }
+
     /**
      * キオスクの Chrome が出した QR を読み、Google Play 開発者サービスの登録の画面へ渡す (携帯のカメラで読むのと同じ)。
      * 近くにあるかの確認と、アプリを選ぶ画面はその先で出る。
      */
-    private fun scan() {
-        val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
-        GmsBarcodeScanning.getClient(this, options).startScan()
+    private fun startScan() {
+        notice(null)
+        scanner.startScan()
             .addOnSuccessListener { open(it.rawValue.orEmpty()) }
             .addOnFailureListener {
-                Log.w(TAG, "カメラを開けない (${it.javaClass.simpleName})")
+                val code = (it as? MlKitException)?.errorCode
+                Log.w(TAG, "カメラを開けない (code=$code)", it)
                 notice("カメラを開けませんでした。携帯のカメラのアプリで QR を読んでください")
             }
     }
@@ -148,7 +222,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun notice(message: String) {
+    private fun notice(message: String?) {
         Registration.notice = message
         render()
     }
