@@ -36,7 +36,7 @@ internal object CallerBand {
         val windows = context.getSystemService(WindowManager::class.java)
         val audio = context.getSystemService(AudioManager::class.java)
         val view = LayoutInflater.from(context).inflate(R.layout.caller_band, null)
-        view.findViewById<TextView>(R.id.band_name).text = contact.name
+        view.findViewById<TextView>(R.id.band_name).text = context.getString(R.string.caller_by_app, contact.name)
         view.findViewById<TextView>(R.id.band_kana).apply {
             text = contact.kana
             visibility = if (contact.kana == null) View.GONE else View.VISIBLE

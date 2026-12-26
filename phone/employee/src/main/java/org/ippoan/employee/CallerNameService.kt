@@ -44,7 +44,7 @@ class CallerNameService : CallScreeningService() {
             number.hashCode(),
             Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_launcher_foreground)
-                .setContentTitle(getString(R.string.caller_title, contact.name))
+                .setContentTitle(getString(R.string.caller_title, getString(R.string.caller_by_app, contact.name)))
                 .setContentText(contact.kana ?: getString(R.string.app_name))
                 .setCategory(Notification.CATEGORY_CALL)
                 // ロック中の画面にも名前を出す (誰からかを見るための通知なので)

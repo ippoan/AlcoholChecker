@@ -55,7 +55,7 @@ class CallerDirectoryProvider : ContentProvider() {
                     when (it) {
                         PhoneLookup._ID, PhoneLookup.CONTACT_ID -> 1L
                         PhoneLookup.LOOKUP_KEY -> "caller"
-                        PhoneLookup.DISPLAY_NAME -> contact.name
+                        PhoneLookup.DISPLAY_NAME -> context.getString(R.string.caller_by_dialer, contact.name)
                         PhoneLookup.NUMBER -> number
                         else -> null
                     }
