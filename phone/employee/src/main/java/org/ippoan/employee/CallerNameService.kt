@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.role.RoleManager
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import android.telecom.Call
 import android.telecom.CallScreeningService
 import androidx.annotation.RequiresApi
@@ -28,7 +29,9 @@ class CallerNameService : CallScreeningService() {
         CallerBand.show(this, contact)
     }
 
-    private fun show(contact: Contact, number: String) {
+    private fun show(contact: Contact, number: String) = synchronized(CallerNameService) {
+        // 電話のアプリが先に聞きに来ていた
+        if (shownByDialer?.let { (n, at) -> n == number && SystemClock.elapsedRealtime() - at < SHOW_MS } == true) return
         val manager = getSystemService(NotificationManager::class.java)
         // 着信音に重ねて鳴らさず、画面の上に出すだけ
         manager.createNotificationChannel(
@@ -38,7 +41,7 @@ class CallerNameService : CallScreeningService() {
             }
         )
         manager.notify(
-            NOTIFICATION_ID,
+            number.hashCode(),
             Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_launcher_foreground)
                 .setContentTitle(getString(R.string.caller_title, contact.name))
@@ -64,8 +67,20 @@ class CallerNameService : CallScreeningService() {
 
     companion object {
         private const val CHANNEL = "caller"
-        private const val NOTIFICATION_ID = 1
         private const val SHOW_MS = 60_000L
+
+        /** 電話のアプリに最後に名前を答えた番号と、その時刻 */
+        private var shownByDialer: Pair<String, Long>? = null
+
+        /**
+         * 電話のアプリに名前を答えた ([CallerDirectoryProvider])。電話のアプリが着信の画面にも不在着信の通知にも
+         * 名前を出すので、同じ人の通知が 2 つ並ばないよう、こちらの通知は引っ込める (ユーザーの決定 2026-12-26)
+         */
+        internal fun answeredDialer(context: Context, number: String) = synchronized(this) {
+            val local = localNumber(number)
+            shownByDialer = local to SystemClock.elapsedRealtime()
+            context.getSystemService(NotificationManager::class.java).cancel(local.hashCode())
+        }
 
         /** 会社の連絡先のうち、その番号の人。2 人以上が同じ番号なら、決めずに null */
         internal fun findCaller(contacts: List<Contact>, number: String): Contact? {
