@@ -11,7 +11,7 @@ import android.telecom.CallScreeningService
 import androidx.annotation.RequiresApi
 
 /**
- * 着信の番号が会社の連絡先にあれば、名前を通知で出す。本人が「発信者情報のアプリ」に選んだときだけ OS が呼ぶ
+ * 着信の番号が会社の連絡先にあれば、名前を通知と、着信の画面に重ねる帯 ([CallerBand]) で出す。本人が「発信者情報のアプリ」に選んだときだけ OS が呼ぶ
  * (Android 10 から)。携帯の電話帳にある番号では呼ばれず、電話のアプリが名前を出す。
  *
  * ★ どの着信もそのまま鳴らす (止める・記録から消すことはしない)。番号と名前はログに出さない
@@ -24,6 +24,7 @@ class CallerNameService : CallScreeningService() {
         val number = details.handle?.schemeSpecificPart ?: return
         val contact = Contacts.saved(this)?.let { findCaller(it, number) } ?: return
         show(contact)
+        CallerBand.show(this, contact)
     }
 
     private fun show(contact: Contact) {
