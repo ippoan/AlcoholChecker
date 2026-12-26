@@ -30,6 +30,7 @@
     <string name="caller_use">使う</string>
     <string name="caller_change">着信の名前の設定を変える</string>
     <string name="caller_channel">着信の名前</string>
+    <string name="caller_call_back">かけ直す</string>
     <string name="caller_title">%s さんからの電話</string>
     <string name="contact_no_phone">電話番号なし</string>
     <string name="contact_dial">電話</string>

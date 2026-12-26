@@ -3,6 +3,7 @@ package org.ippoan.employee
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.role.RoleManager
 import android.content.Context
 import android.os.Build
@@ -23,11 +24,11 @@ class CallerNameService : CallScreeningService() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || details.callDirection != Call.Details.DIRECTION_INCOMING) return
         val number = details.handle?.schemeSpecificPart ?: return
         val contact = Contacts.saved(this)?.let { findCaller(it, number) } ?: return
-        show(contact)
+        show(contact, localNumber(number))
         CallerBand.show(this, contact)
     }
 
-    private fun show(contact: Contact) {
+    private fun show(contact: Contact, number: String) {
         val manager = getSystemService(NotificationManager::class.java)
         // 着信音に重ねて鳴らさず、画面の上に出すだけ
         manager.createNotificationChannel(
@@ -47,6 +48,16 @@ class CallerNameService : CallScreeningService() {
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setTimeoutAfter(SHOW_MS)
                 .setAutoCancel(true)
+                // 番号の入った電話の画面を開くだけで、発信は本人が押す
+                .addAction(
+                    Notification.Action.Builder(
+                        null, getString(R.string.caller_call_back),
+                        PendingIntent.getActivity(
+                            this, 0, Contacts.dialIntent(number),
+                            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                        )
+                    ).build()
+                )
                 .build()
         )
     }
