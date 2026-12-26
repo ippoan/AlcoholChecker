@@ -7,7 +7,6 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.ContactsContract.Directory
 import android.provider.ContactsContract.PhoneLookup
-import android.telecom.TelecomManager
 import android.util.Log
 
 /**
@@ -46,9 +45,7 @@ class CallerDirectoryProvider : ContentProvider() {
                 // 聞いてきたアプリ。OS の連絡先が付ける
                 val caller = uri.getQueryParameter(Directory.CALLER_PACKAGE_PARAM_KEY)
                 Log.i(TAG, "番号の問い合わせ (見つかった=${contact != null} 相手=$caller)")
-                if (contact != null && caller != null &&
-                    caller == context.getSystemService(TelecomManager::class.java).defaultDialerPackage
-                ) CallerNameService.answeredDialer(context, number)
+                if (contact != null && caller != null && caller == CallerNameService.dialer(context)) CallerNameService.answeredDialer(context, number)
                 val columns = projection ?: LOOKUP_COLUMNS
                 if (contact == null) MatrixCursor(columns)
                 else row(columns) {

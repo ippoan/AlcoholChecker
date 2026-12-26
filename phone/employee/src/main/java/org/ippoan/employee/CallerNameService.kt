@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.telecom.Call
 import android.telecom.CallScreeningService
+import android.telecom.TelecomManager
 import androidx.annotation.RequiresApi
 
 /**
@@ -30,8 +31,11 @@ class CallerNameService : CallScreeningService() {
     }
 
     private fun show(contact: Contact, number: String) = synchronized(CallerNameService) {
-        // 電話のアプリが先に聞きに来ていた
-        if (shownByDialer?.let { (n, at) -> n == number && SystemClock.elapsedRealtime() - at < SHOW_MS } == true) return
+        ringing = number to SystemClock.elapsedRealtime()
+        // 電話のアプリが名前を出す携帯だと分かっているか、もう聞きに来ていた
+        if (prefs(this).getString(NAMING_DIALER, null).let { it != null && it == dialer(this) } ||
+            isRecent(shownByDialer, number)
+        ) return
         val manager = getSystemService(NotificationManager::class.java)
         // 着信音に重ねて鳴らさず、画面の上に出すだけ
         manager.createNotificationChannel(
@@ -72,13 +76,30 @@ class CallerNameService : CallScreeningService() {
         /** 電話のアプリに最後に名前を答えた番号と、その時刻 */
         private var shownByDialer: Pair<String, Long>? = null
 
+        /** 最後に名前を見つけた着信の番号と、その時刻 */
+        private var ringing: Pair<String, Long>? = null
+
+        /** 着信のときに名前を聞きに来た電話のアプリ。本人が電話のアプリを替えたら、覚え直す */
+        private const val NAMING_DIALER = "naming_dialer"
+
+        private fun prefs(context: Context) = context.getSharedPreferences("caller", Context.MODE_PRIVATE)
+
+        /** いつも使う電話のアプリ */
+        internal fun dialer(context: Context): String? =
+            context.getSystemService(TelecomManager::class.java).defaultDialerPackage
+
+        private fun isRecent(call: Pair<String, Long>?, number: String) =
+            call != null && call.first == number && SystemClock.elapsedRealtime() - call.second < SHOW_MS
+
         /**
          * 電話のアプリに名前を答えた ([CallerDirectoryProvider])。電話のアプリが着信の画面にも不在着信の通知にも
-         * 名前を出すので、同じ人の通知が 2 つ並ばないよう、こちらの通知は引っ込める (ユーザーの決定 2026-12-26)
+         * 名前を出すので、同じ人の通知が 2 つ並ばないよう、こちらの通知は引っ込める (ユーザーの決定 2026-12-26)。
+         * 着信のときに聞きに来た電話のアプリは覚え、次からは初めから出さない (履歴を開いただけのときは覚えない)
          */
         internal fun answeredDialer(context: Context, number: String) = synchronized(this) {
             val local = localNumber(number)
             shownByDialer = local to SystemClock.elapsedRealtime()
+            if (isRecent(ringing, local)) prefs(context).edit().putString(NAMING_DIALER, dialer(context)).apply()
             context.getSystemService(NotificationManager::class.java).cancel(local.hashCode())
         }
 
