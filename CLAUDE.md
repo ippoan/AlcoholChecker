@@ -20,8 +20,14 @@ run_number カウンタ共有 (= versionCode 単調増加) で動く。
 ## 社員アプリ (`:employee`・`:phonetenko`)
 
 社員の携帯に入れる別のアプリ。公開用 (`org.ippoan.employee`) と、MDM で配る会社用 (`org.ippoan.employee.ohishi`) があり、中身は同じで ID と名前だけが違う。AlcoholChecker (`app/`) とは互いに依存しない。
-ビルドは `employee.yml`。PR では APK を artifact に置くだけで、master に入ると公開用を Play の内部テストに上げる。
-会社用を全員 (製品版) に出すのは、公開用で試した版を `employee-play-promote.yml` を手で動かして出すときだけ。出した版は取り消せないので、必ずユーザーに確かめてから動かす。
+配り方 (`phone/**` を master に入れると公開用が動くので、下書きの PR で止めておく):
+
+1. 下書きの PR → `employee.yml` の検査。何も配られない
+2. master に入れる → 公開用が Play の内部テストに上がる。versionCode = その回の run_number
+3. その版を実機で試し、`employee-play-promote.yml` を手で動かす (versionCode とノート) → 会社用が**全員**に出る。取り消せないので、毎回ユーザーに確かめてから
+
+手元の試作は `EMPLOYEE_APPLICATION_ID=org.ippoan.employee.trial ./gradlew :employee:assembleDebug` で横に並べて入れる (Play の版とは署名が違い、上書きできない)。
+着信の名前の印: ★ = 電話アプリが出した、● = 社員アプリの通知と帯。試すときは「発信者情報のアプリ」を試作に切り替え、終わったら戻す。
 
 ## 関連リポジトリ
 
