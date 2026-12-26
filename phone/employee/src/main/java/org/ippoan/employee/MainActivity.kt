@@ -297,22 +297,29 @@ class MainActivity : Activity() {
         val available = hasContacts && CallerNameService.isAvailable(this)
         val chosen = CallerNameService.isChosen(this)
         val notifies = CallerNameService.canNotify(this)
+        val overlays = CallerBand.isAllowed(this)
         binding.caller.show(available)
-        binding.callerFix.show(available && !(chosen && notifies))
+        binding.callerFix.show(available && !(chosen && notifies && overlays))
         binding.callerChange.show(available && chosen)
         if (!available) return
         binding.caller.setText(
             when {
                 !chosen -> R.string.caller_off
                 !notifies -> R.string.caller_no_notification
+                !overlays -> R.string.caller_no_overlay
                 else -> R.string.caller_on
             }
         )
         binding.callerFix.setOnClickListener {
-            if (!chosen) askCallerName()
-            else openSettings(
-                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-            )
+            when {
+                !chosen -> askCallerName()
+                !notifies -> openSettings(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                )
+                else -> openSettings(
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.fromParts("package", packageName, null))
+                )
+            }
         }
     }
 

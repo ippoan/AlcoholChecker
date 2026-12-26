@@ -1,7 +1,10 @@
 package org.ippoan.employee
 
+import android.media.AudioManager
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CallerNameTest {
@@ -26,5 +29,14 @@ class CallerNameTest {
         for (number in listOf("08000000002", "07000000000", "0001", "")) {
             assertNull(number, CallerNameService.findCaller(all, number))
         }
+    }
+
+    @Test
+    fun bandClosesWhenRingingEnds() {
+        // 鳴り始める前は、まだ「ふつう」のまま
+        assertFalse(CallerBand.isOver(AudioManager.MODE_NORMAL, rang = false))
+        assertFalse(CallerBand.isOver(AudioManager.MODE_RINGTONE, rang = true))
+        assertTrue(CallerBand.isOver(AudioManager.MODE_NORMAL, rang = true))
+        assertTrue(CallerBand.isOver(AudioManager.MODE_IN_CALL, rang = false))
     }
 }

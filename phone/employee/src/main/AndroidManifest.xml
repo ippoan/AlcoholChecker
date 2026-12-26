@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 許可は :phonetenko の manifest にある分だけ。ここには足さない -->
+<!-- 許可は :phonetenko の manifest にある分と、ここの 1 つだけ -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- 着信の画面の上に社員の名前を重ねる (CallerBand)。本人が設定で許可したときだけ使える -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <!-- credentials の部品が足す分。指紋は使わない -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" tools:node="remove" />
@@ -57,6 +60,18 @@
                 <action android:name="android.telecom.CallScreeningService" />
             </intent-filter>
         </service>
+
+        <!-- 着信の番号の名前を、OS の連絡先を通して電話のアプリに答える。直接聞けるのは OS の連絡先だけ。
+             READ_CONTACTS で守ると、このアプリ自身がその許可を持たない限り、OS が答えを空にする (Android 17 で確認) -->
+        <provider
+            android:name=".CallerDirectoryProvider"
+            android:authorities="${applicationId}.callerid"
+            android:exported="true"
+            android:permission="android.permission.BIND_DIRECTORY_SEARCH">
+            <meta-data
+                android:name="android.content.ContactDirectory"
+                android:value="true" />
+        </provider>
 
         <!-- Chrome からの登録の申し出で「社員アプリ」が選ばれると、Google Play 開発者サービスが開く -->
         <activity

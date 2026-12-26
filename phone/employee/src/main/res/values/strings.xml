@@ -24,10 +24,16 @@
     <string name="contacts_retry">もう一度読む</string>
     <string name="caller_off">着信の名前: 社員から電話が来たときに、名前を出せます</string>
     <string name="caller_no_notification">着信の名前: 通知が切れているので出ません</string>
+    <string name="caller_no_overlay">着信の名前: 画面が消えているときの着信では、隠れることがあります。「使う」を押して「他のアプリの上に重ねて表示」を許可してください</string>
+    <string name="caller_band">社員からの電話</string>
     <string name="caller_on">着信の名前: 出ます</string>
     <string name="caller_use">使う</string>
     <string name="caller_change">着信の名前の設定を変える</string>
     <string name="caller_channel">着信の名前</string>
+    <string name="caller_call_back">かけ直す</string>
+    <!-- どちらが出した名前か分かるようにする印 (ユーザーの決定 2026-12-26)。★ = 電話のアプリ、● = このアプリの通知と帯 -->
+    <string name="caller_by_dialer">★ %s</string>
+    <string name="caller_by_app">● %s</string>
     <string name="caller_title">%s さんからの電話</string>
     <string name="contact_no_phone">電話番号なし</string>
     <string name="contact_dial">電話</string>
