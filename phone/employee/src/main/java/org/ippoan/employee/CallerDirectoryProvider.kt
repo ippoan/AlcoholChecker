@@ -41,7 +41,10 @@ class CallerDirectoryProvider : ContentProvider() {
             }
             "phone_lookup" -> {
                 val number = path.getOrNull(1).orEmpty()
-                val contact = Contacts.saved(context)?.let { CallerNameService.findCaller(it, number) }
+                // 本人が「使う」を選ぶまでは答えない (ストアの説明とプライバシーポリシーの約束)
+                val contact = if (CallerNameService.isChosen(context)) {
+                    Contacts.saved(context)?.let { CallerNameService.findCaller(it, number) }
+                } else null
                 // 聞いてきたアプリ。OS の連絡先が付ける
                 val caller = uri.getQueryParameter(Directory.CALLER_PACKAGE_PARAM_KEY)
                 Log.i(TAG, "番号の問い合わせ (見つかった=${contact != null} 相手=$caller)")
