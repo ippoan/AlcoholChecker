@@ -12,15 +12,6 @@
         android:orientation="vertical"
         android:padding="24dp">
 
-        <!-- 開いてすぐ見えるよう、いちばん上に置く -->
-        <TextView
-            android:id="@+id/version"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="end"
-            android:layout_marginBottom="8dp"
-            android:textSize="14sp" />
-
         <!-- 「付近のデバイス」の許可が無い間、出し続ける -->
         <LinearLayout
             android:id="@+id/permission"
@@ -159,8 +150,8 @@
         <Button
             android:id="@+id/contacts"
             android:layout_width="match_parent"
-            android:layout_height="96dp"
-            android:layout_marginTop="24dp"
+            android:layout_height="88dp"
+            android:layout_marginTop="32dp"
             android:text="@string/contacts"
             android:textSize="24sp"
             android:textStyle="bold" />
@@ -168,8 +159,8 @@
         <Button
             android:id="@+id/scan"
             android:layout_width="match_parent"
-            android:layout_height="96dp"
-            android:layout_marginTop="16dp"
+            android:layout_height="88dp"
+            android:layout_marginTop="32dp"
             android:text="@string/scan"
             android:textSize="24sp"
             android:textStyle="bold" />
@@ -177,7 +168,7 @@
         <Button
             android:id="@+id/support"
             android:layout_width="match_parent"
-            android:layout_height="96dp"
+            android:layout_height="88dp"
             android:layout_marginTop="16dp"
             android:text="@string/support"
             android:textSize="24sp"
@@ -197,7 +188,15 @@
             style="?android:attr/borderlessButtonStyle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
+            android:layout_marginTop="48dp"
             android:text="@string/unregister" />
+
+        <TextView
+            android:id="@+id/version"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:layout_marginTop="24dp"
+            android:textSize="12sp" />
     </LinearLayout>
 </ScrollView>
