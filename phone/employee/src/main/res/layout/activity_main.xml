@@ -12,6 +12,15 @@
         android:orientation="vertical"
         android:padding="24dp">
 
+        <!-- 開いてすぐ見えるよう、いちばん上に置く -->
+        <TextView
+            android:id="@+id/version"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end"
+            android:layout_marginBottom="8dp"
+            android:textSize="14sp" />
+
         <!-- 「付近のデバイス」の許可が無い間、出し続ける -->
         <LinearLayout
             android:id="@+id/permission"
@@ -190,13 +199,5 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="48dp"
             android:text="@string/unregister" />
-
-        <TextView
-            android:id="@+id/version"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:layout_marginTop="24dp"
-            android:textSize="12sp" />
     </LinearLayout>
 </ScrollView>
