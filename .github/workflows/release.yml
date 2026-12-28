@@ -200,7 +200,11 @@ jobs:
           if [ -f /tmp/dist/app-release-qr.png ]; then
             cp /tmp/dist/app-release-qr.png "${TARGET_DIR}/app-release-qr.png"
           fi
-          git add "${TARGET_DIR}"
+          # 配るファイルだけを名前で足す。フォルダごと足すと、gh-pages には .gitignore が無いので、
+          # ビルドのときに置いた署名鍵まで公開される (2026-06-10 に起きた)
+          for f in app-release.apk app-release.apk.sha256 app-release-qr.png; do
+            if [ -f "${TARGET_DIR}/$f" ]; then git add -- "${TARGET_DIR}/$f"; fi
+          done
           git commit -m "Update APK to ${TAG} (${TARGET_DIR})"
           # concurrent push race の軽い retry
           for attempt in 1 2 3; do
