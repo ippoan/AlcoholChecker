@@ -1,0 +1,42 @@
+name: 社員アプリの公開の記録
+
+# 公開用の社員アプリのストアのページを 1 時間ごとに見て、版が変わったら GitHub の Releases に記録する。
+# 審査に通って自動で公開された日と、Play Console から手で出した分も残る。書くのは版・日時・元の commit だけで、アプリのファイルは置かない。
+# ★ 必ず prerelease にする: AlcoholChecker の OTA は releases/latest の APK を取りに行くので、latest を奪うと更新が止まる
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: employee-store-record
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    steps:
+      - name: ストアの版を見て、初めての版なら記録する
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          PAGE=$(curl -fsS --retry 3 --retry-all-errors 'https://play.google.com/store/apps/details?id=org.ippoan.employee&hl=ja&gl=JP')
+          VERSION=$(grep -oE '\[\["0\.1\.[0-9]+"\]\]' <<<"$PAGE" | grep -oE '0\.1\.[0-9]+' | sort -u)
+          [[ "$VERSION" =~ ^0\.1\.[0-9]+$ ]] || { echo "::error::ストアのページから版を 1 つに読み取れない: ${VERSION:-無い}"; exit 1; }
+          echo "ストアの版: $VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
+          TAG="employee-v$VERSION"
+          if gh api "repos/$GH_REPO/releases/tags/$TAG" --silent 2>/dev/null; then exit 0; fi
+
+          # 版の番号は employee.yml の run_number から決まる (versionCode = run_number、版 = 0.1.(run_number - 3))
+          CODE=$(( ${VERSION##*.} + 3 ))
+          SHA=$(gh api --paginate "repos/$GH_REPO/actions/workflows/employee.yml/runs?event=push&branch=master&status=success&per_page=100" \
+            --jq ".workflow_runs[] | select(.run_number == $CODE) | .head_sha")
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::versionCode $CODE を作った回が 1 件に決まらない: ${SHA:-無い}"; exit 1; }
+          NOW=$(TZ=Asia/Tokyo date '+%Y-%m-%d %H:%M')
+          gh release create "$TAG" --target "$SHA" --prerelease --latest=false --title "社員アプリ (公開用) $VERSION" \
+            --notes "Google Play で公開されているのを確認: $NOW (JST、1 時間ごとに確認)。versionCode $CODE"
