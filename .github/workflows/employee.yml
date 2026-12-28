@@ -55,8 +55,27 @@ jobs:
           EMPLOYEE_VERSION_CODE: ${{ github.run_number }}
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        # 一般の Play ストアに出すのは AAB (新しい公開アプリは APK では出せない)。ID は org.ippoan.employee
-        run: ./gradlew :employee:assembleRelease :employee:bundleRelease
+        run: ./gradlew :employee:assembleRelease
+
+      # 一般の Play ストアに出すのは AAB (新しい公開アプリは APK では出せない)。ID は org.ippoan.employee。
+      # アップロード鍵は公開用だけの物。会社用と AlcoholChecker の鍵とは分ける (2026-12-28 に分けた)
+      - name: Build public AAB
+        env:
+          EMPLOYEE_VERSION_CODE: ${{ github.run_number }}
+          KEYSTORE_BASE64: ${{ secrets.EMPLOYEE_UPLOAD_KEYSTORE_BASE64 }}
+          EMPLOYEE_KEYSTORE: upload.keystore
+          EMPLOYEE_KEY_ALIAS: employee-upload
+          RELEASE_STORE_PASSWORD: ${{ secrets.EMPLOYEE_UPLOAD_KEY_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.EMPLOYEE_UPLOAD_KEY_PASSWORD }}
+          # アップロード鍵の証明書の SHA-256 (秘密ではない)。Play Console の「アプリの署名」に出る値と同じ
+          UPLOAD_CERT: 10:AA:9B:6C:94:16:85:35:C7:9D:3B:E9:FB:B5:73:C5:F6:35:F9:61:83:11:B2:A4:D3:0F:31:9C:19:C9:30:63
+        run: |
+          set -euo pipefail
+          trap 'rm -f employee/upload.keystore' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > employee/upload.keystore
+          ./gradlew :employee:bundleRelease
+          CERTS=$(keytool -printcert -jarfile employee/build/outputs/bundle/release/employee-release.aab)
+          grep -qF "SHA256: $UPLOAD_CERT" <<<"$CERTS"
 
       # 依存が足した許可も含む、出来上がった APK の中身を見えるようにする
       - name: Inspect APK
