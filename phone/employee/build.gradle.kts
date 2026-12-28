@@ -3,9 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// CI だけが置く。無いとき (手元、AlcoholChecker の release.yml が全モジュールを組むとき) は署名せずに組む
-// 公開用の AAB だけは、Play に上げるときの鍵 (upload.keystore) で署名する。配る版の署名は Google が付け直す
-val releaseKeystore = file(System.getenv("EMPLOYEE_KEYSTORE") ?: "release.keystore")
+// アップロード鍵。CI の ci/build.sh だけが置く。無いとき (手元) は署名せずに組む
+val uploadKeystore = file("upload.keystore")
 
 android {
     namespace = "org.ippoan.employee"
@@ -30,12 +29,12 @@ android {
     }
 
     signingConfigs {
-        if (releaseKeystore.exists()) {
+        if (uploadKeystore.exists()) {
             create("release") {
-                storeFile = releaseKeystore
-                storePassword = System.getenv("RELEASE_STORE_PASSWORD")
-                keyAlias = System.getenv("EMPLOYEE_KEY_ALIAS") ?: "alcoholchecker"
-                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+                storeFile = uploadKeystore
+                storePassword = System.getenv("UPLOAD_KEY_PASSWORD")
+                keyAlias = "employee-upload"
+                keyPassword = System.getenv("UPLOAD_KEY_PASSWORD")
             }
         }
     }

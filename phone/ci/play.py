@@ -2,9 +2,9 @@
 """社員アプリを Google Play Developer API で配る。
 
   play.py upload <AAB> <枠>                             公開用の AAB を上げて、テストの枠 (internal = 内部テスト、alpha = クローズドテスト) に出す
-  play.py release <versionCode> <APK> <公開用の枠>      公開用のその枠で試した版と同じ番号の会社用の APK を、会社用の製品版へ直接出す
+  play.py release <versionCode> <AAB> <公開用の枠>      公開用のその枠で試した版と同じ番号の会社用の AAB を、会社用の製品版へ直接出す
 
-公開用は org.ippoan.employee、会社用は org.ippoan.employee.ohishi (Play の限定公開)。中身は同じで、ID と名前だけが違う。
+公開用は org.ippoan.employee、会社用は org.ippoan.employee.ohishi2 (Play の限定公開)。中身は同じで、ID と名前だけが違う。
 
 release は、環境変数 RELEASE_NOTES の文 (日本語、500 文字まで) を Play の「新機能」に付ける。
 鍵は環境変数 PLAY_TOKEN (短い時間だけ使える access token)。ログには出さない。
@@ -15,7 +15,7 @@ import sys
 import urllib.error
 import urllib.request
 
-PUBLIC, COMPANY = "org.ippoan.employee", "org.ippoan.employee.ohishi"
+PUBLIC, COMPANY = "org.ippoan.employee", "org.ippoan.employee.ohishi2"
 API = "https://androidpublisher.googleapis.com"
 TEST_TRACKS = ("internal", "alpha")
 NOTES_MAX = 500  # Play の「新機能」の上限
@@ -90,9 +90,9 @@ def release(code, file, public_track):
     now = max(released_codes(edit, "production"), default=0)
     if code <= now:
         sys.exit(f"製品版はもう versionCode {now}")
-    sent = send(edit, "apks", file, "application/vnd.android.package-archive")
+    sent = send(edit, "bundles", file, "application/octet-stream")
     if sent != code:
-        sys.exit(f"APK の versionCode が {sent} で、{code} ではない")
+        sys.exit(f"AAB の versionCode が {sent} で、{code} ではない")
     put_out(edit, "production", code, releaseNotes=notes)
     print(f"{COMPANY}: 製品版に versionCode {code} を出した (前は {now})")
 

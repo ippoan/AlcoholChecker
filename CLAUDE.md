@@ -19,7 +19,7 @@ run_number カウンタ共有 (= versionCode 単調増加) で動く。
 
 ## 社員アプリ (`:employee`・`:phonetenko`)
 
-社員の携帯に入れる別のアプリ。公開用 (`org.ippoan.employee`) と、MDM で配る会社用 (`org.ippoan.employee.ohishi`) があり、中身は同じで ID と名前だけが違う。AlcoholChecker (`app/`) とは互いに依存しない。
+社員の携帯に入れる別のアプリ。公開用 (`org.ippoan.employee`) と、MDM で配る会社用 (`org.ippoan.employee.ohishi2`) があり、中身は同じで ID と名前だけが違う。AlcoholChecker (`app/`) とは互いに依存しない。
 配り方 (`phone/**` を master に入れると公開用が動くので、下書きの PR で止めておく):
 
 1. 下書きの PR → `employee.yml` の検査。何も配られない

@@ -8,7 +8,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(__file__))
 import play
 
-COMPANY, PUBLIC = "org.ippoan.employee.ohishi", "org.ippoan.employee"
+COMPANY, PUBLIC = "org.ippoan.employee.ohishi2", "org.ippoan.employee"
 APPS = "/androidpublisher/v3/applications"
 
 
@@ -90,14 +90,14 @@ class PlayTest(unittest.TestCase):
             ("GET", f"{APPS}/{PUBLIC}/edits/E/tracks/internal"),
             ("POST", f"{APPS}/{COMPANY}/edits"),
             ("GET", f"{APPS}/{COMPANY}/edits/E/tracks/production"),
-            ("POST", f"/upload{APPS}/{COMPANY}/edits/E/apks?uploadType=media"),
+            ("POST", f"/upload{APPS}/{COMPANY}/edits/E/bundles?uploadType=media"),
             ("PUT", f"{APPS}/{COMPANY}/edits/E/tracks/production"),
             ("POST", f"{APPS}/{COMPANY}/edits/E:commit"),
         ])
         self.assertEqual(fake.bodies, [
-            (b"app", "application/vnd.android.package-archive"),
+            (b"app", "application/octet-stream"),
             {"track": "production", **track(40, releaseNotes=[{"language": "ja-JP", "text": NOTES}])}])
-        self.assertEqual(out, "org.ippoan.employee.ohishi: 製品版に versionCode 40 を出した (前は 33)")
+        self.assertEqual(out, "org.ippoan.employee.ohishi2: 製品版に versionCode 40 を出した (前は 33)")
 
     def test_release_refuses_empty_or_long_notes_before_calling_play(self):
         tracks = {(PUBLIC, "internal"): track(40)}
