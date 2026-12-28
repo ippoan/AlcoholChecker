@@ -159,8 +159,8 @@
         <Button
             android:id="@+id/contacts"
             android:layout_width="match_parent"
-            android:layout_height="112dp"
-            android:layout_marginTop="32dp"
+            android:layout_height="96dp"
+            android:layout_marginTop="24dp"
             android:text="@string/contacts"
             android:textSize="24sp"
             android:textStyle="bold" />
@@ -168,8 +168,8 @@
         <Button
             android:id="@+id/scan"
             android:layout_width="match_parent"
-            android:layout_height="112dp"
-            android:layout_marginTop="32dp"
+            android:layout_height="96dp"
+            android:layout_marginTop="16dp"
             android:text="@string/scan"
             android:textSize="24sp"
             android:textStyle="bold" />
@@ -177,7 +177,7 @@
         <Button
             android:id="@+id/support"
             android:layout_width="match_parent"
-            android:layout_height="112dp"
+            android:layout_height="96dp"
             android:layout_marginTop="16dp"
             android:text="@string/support"
             android:textSize="24sp"
@@ -197,7 +197,7 @@
             style="?android:attr/borderlessButtonStyle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="48dp"
+            android:layout_marginTop="24dp"
             android:text="@string/unregister" />
     </LinearLayout>
 </ScrollView>
