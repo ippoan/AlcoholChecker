@@ -5,7 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 import com.example.alcoholchecker.alarm.SeatAlarm
-import com.example.alcoholchecker.call.IncomingCallActivity
+import com.example.alcoholchecker.call.IncomingCalls
 import com.example.alcoholchecker.call.RoomWatcher
 import com.example.alcoholchecker.net.DeviceToken
 import com.example.alcoholchecker.net.EnvironmentStore
@@ -70,7 +70,12 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
             val intent = Intent(this, WatchdogService::class.java).apply {
                 action = WatchdogService.ACTION_START_ROOM_WATCHER
             }
-            startForegroundService(intent)
+            try {
+                startForegroundService(intent)
+            } catch (e: RuntimeException) {
+                // FCM の優先度が下げられると断られる。着信の表示は続ける
+                Log.w(TAG, "WatchdogService not started", e)
+            }
         }
 
         if (data["type"] == "app_update") {
@@ -79,13 +84,14 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
         }
 
         if (data["type"] == "test") {
-            showTestNotification()
+            Log.w(TAG, "Showing test notification as incoming call")
+            IncomingCalls.showTest(this)
             return
         }
 
         if (data["type"] == "test_dismiss") {
             Log.w(TAG, "FCM test_dismiss received — dismissing test call")
-            IncomingCallActivity.dismissForRoom("fcm-test")
+            IncomingCalls.dismiss(this, IncomingCalls.TEST_ROOM_ID)
             return
         }
 
@@ -125,15 +131,10 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
         }
 
         // 最初の新規 room で着信画面を表示
-        val roomId = newRoomIds.first()
+        val roomId = newRoomIds.firstOrNull { IncomingCalls.isNew(this, it) } ?: return
         Log.d(TAG, "Showing incoming call for room: $roomId (via FCM)")
 
-        val intent = Intent(this, IncomingCallActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            putExtra(IncomingCallActivity.EXTRA_CALLER_NAME, "ドライバー点呼要求")
-            putExtra(IncomingCallActivity.EXTRA_ROOM_ID, roomId)
-        }
-        startActivity(intent)
+        IncomingCalls.showTenko(this, roomId)
     }
 
     private fun handleSettingsChanged() {
@@ -256,17 +257,6 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
             }
         }
         startForegroundService(intent)
-    }
-
-    private fun showTestNotification() {
-        Log.w(TAG, "Showing test notification as incoming call")
-        val intent = Intent(this, IncomingCallActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            putExtra(IncomingCallActivity.EXTRA_CALLER_NAME, "FCMテスト通知")
-            putExtra(IncomingCallActivity.EXTRA_ROOM_ID, "fcm-test")
-            putExtra(IncomingCallActivity.EXTRA_IS_TEST, true)
-        }
-        startActivity(intent)
     }
 
     private fun registerTokenWithBackend(deviceId: String, token: String) {

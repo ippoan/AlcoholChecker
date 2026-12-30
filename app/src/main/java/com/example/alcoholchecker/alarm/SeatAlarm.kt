@@ -9,6 +9,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.Lifecycle
+import com.example.alcoholchecker.call.IncomingCalls
 import com.example.alcoholchecker.ui.webview.WebViewActivity
 
 internal const val TAG = "SeatAlarm"
@@ -52,8 +53,7 @@ object SeatAlarm {
                 val label = data["label"]?.takeIf { it.isNotBlank() } ?: "点呼の席"
                 val seat = RingingSeat(label, at, System.currentTimeMillis(), data["delivery_id"])
                 update(ctx) { it.start(seatId, seat) }
-                val store = SeatAlarmStore(ctx)
-                if (store.hintDismissed && SeatAlarmPermissions.missing(ctx) != null) store.hintDismissed = false
+                SeatAlarmPermissions.remind(ctx)
             }
             "stop" -> update(ctx) { it.stop(seatId, at) }
             else -> Log.w(TAG, "unknown action")
@@ -79,6 +79,7 @@ object SeatAlarm {
             before to after
         }
         if (after.ringing.isNotEmpty()) resume(ctx) else main.post { quiet(ctx.applicationContext) }
+        if (before.ringing.isEmpty() != after.ringing.isEmpty()) IncomingCalls.onSeatAlarmChanged(ctx)
         return before
     }
 

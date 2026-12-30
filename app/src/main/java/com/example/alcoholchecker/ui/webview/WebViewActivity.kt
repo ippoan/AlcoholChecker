@@ -45,12 +45,14 @@ import com.example.alcoholchecker.databinding.ActivityWebviewBinding
 import com.example.alcoholchecker.net.AppEnvironment
 import com.example.alcoholchecker.net.DeviceToken
 import com.example.alcoholchecker.net.EnvironmentStore
+import com.example.alcoholchecker.net.SIGNALING_URL
 import com.example.alcoholchecker.nfc.CardType
 import com.example.alcoholchecker.nfc.NfcBridgeServer
 import com.example.alcoholchecker.nfc.NfcReader
 import com.example.alcoholchecker.alarm.SeatAlarm
 import com.example.alcoholchecker.alarm.SeatAlarmPermissions
 import com.example.alcoholchecker.call.IncomingCallActivity
+import com.example.alcoholchecker.call.IncomingCalls
 import com.example.alcoholchecker.call.RoomWatcher
 import com.example.alcoholchecker.screencapture.ScreenCaptureBridgeServer
 import com.example.alcoholchecker.screencapture.ScreenCaptureService
@@ -250,13 +252,11 @@ class WebViewActivity : AppCompatActivity() {
     }
 
     // BASE_URL / API_URL は prod/staging で異なるため EnvironmentStore から動的解決する
-    // (Refs ippoan/rust-alc-api#480)。SIGNALING_URL は cf-alc-signaling が単一環境運用の
-    // ため環境非依存の定数のまま。
+    // (Refs ippoan/rust-alc-api#480)。SIGNALING_URL は環境で変わらない。
     private fun apiBase(): String = EnvironmentStore.apiBase(this)
 
     companion object {
         private const val TAG = "WebViewActivity"
-        private const val SIGNALING_URL = "https://alc-signaling.m-tama-ramu.workers.dev"
         const val ACTION_NAVIGATE_TENKO = "com.example.alcoholchecker.NAVIGATE_TENKO"
         const val EXTRA_ROOM_ID = "extra_room_id"
 
@@ -314,8 +314,10 @@ class WebViewActivity : AppCompatActivity() {
                 applyEnvironmentFromDeepLink(deepLinkUrl)
                 requestPhonePermissionIfNeeded()
                 binding.webView.loadUrl(deepLinkUrl)
-            } else if (previous != null && intent?.action == ACTION_NAVIGATE_TENKO) {
-                // 着信の下にあった画面が handOver で終わっていると、onNewIntent でなくここへ来る
+            } else if (savedInstanceState == null && intent?.action == ACTION_NAVIGATE_TENKO &&
+                intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
+            ) {
+                // アプリが落ちているときに着信に出た。履歴から戻ったときは、終わった点呼へ入り直さない
                 navigateToRemoteTenko(intent.getStringExtra(EXTRA_ROOM_ID))
             } else {
                 binding.webView.loadUrl("${apiBase()}/")
@@ -1284,20 +1286,20 @@ class WebViewActivity : AppCompatActivity() {
     }
 
     private fun startRoomWatcher() {
-        if (roomWatcher != null || released) return
-        roomWatcher = RoomWatcher(this, SIGNALING_URL).apply {
+        if (released) return
+        roomWatcher?.let {
+            // 端末の鍵が入った直後など。長い待ちに入っていれば、すぐ繋ぎ直す
+            it.reconnectNow()
+            return
+        }
+        roomWatcher = RoomWatcher(this).apply {
             onNewRoom = { roomId ->
-                Log.i(TAG, "New tenko room: $roomId → showing incoming call screen")
-                val intent = Intent(this@WebViewActivity, IncomingCallActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                    putExtra(IncomingCallActivity.EXTRA_CALLER_NAME, "ドライバー点呼要求")
-                    putExtra(IncomingCallActivity.EXTRA_ROOM_ID, roomId)
-                }
-                startActivity(intent)
+                Log.i(TAG, "New tenko room: $roomId")
+                IncomingCalls.showTenko(this@WebViewActivity, roomId)
             }
             onRoomAnswered = { roomId ->
                 Log.i(TAG, "Room answered: $roomId → dismissing incoming call if showing")
-                IncomingCallActivity.dismissForRoom(roomId)
+                IncomingCalls.dismiss(this@WebViewActivity, roomId)
             }
             onConnectionStateChanged = { connected ->
                 runOnUiThread {

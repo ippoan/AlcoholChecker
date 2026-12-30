@@ -10,7 +10,7 @@ import android.os.IBinder
 import android.provider.Settings
 import android.util.Log
 import com.example.alcoholchecker.alarm.SeatAlarm
-import com.example.alcoholchecker.call.IncomingCallActivity
+import com.example.alcoholchecker.call.IncomingCalls
 import com.example.alcoholchecker.call.RoomWatcher
 import com.example.alcoholchecker.net.DeviceToken
 import com.example.alcoholchecker.net.EnvironmentStore
@@ -34,7 +34,6 @@ class WatchdogService : Service() {
         private const val NOTIFICATION_ID = 2002
         private const val HEARTBEAT_TIMEOUT_MS = 60_000L
         private const val CHECK_INTERVAL_MS = 15_000L
-        private const val SIGNALING_URL = "https://alc-signaling.m-tama-ramu.workers.dev"
         const val ACTION_START_ROOM_WATCHER = "com.example.alcoholchecker.START_ROOM_WATCHER"
 
         private val lastHeartbeat = AtomicLong(0L)
@@ -197,19 +196,14 @@ class WatchdogService : Service() {
 
     private fun startRoomWatcherInternal() {
         if (roomWatcher != null) return
-        roomWatcher = RoomWatcher(this, SIGNALING_URL).apply {
+        roomWatcher = RoomWatcher(this).apply {
             onNewRoom = { roomId ->
-                Log.d(TAG, "Incoming tenko call: $roomId → launching IncomingCallActivity")
-                val callIntent = Intent(this@WatchdogService, IncomingCallActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                    putExtra(IncomingCallActivity.EXTRA_CALLER_NAME, "ドライバー点呼要求")
-                    putExtra(IncomingCallActivity.EXTRA_ROOM_ID, roomId)
-                }
-                startActivity(callIntent)
+                Log.d(TAG, "Incoming tenko call: $roomId")
+                IncomingCalls.showTenko(this@WatchdogService, roomId)
             }
             onRoomAnswered = { roomId ->
                 Log.d(TAG, "Room answered: $roomId → dismissing incoming call if showing")
-                IncomingCallActivity.dismissForRoom(roomId)
+                IncomingCalls.dismiss(this@WatchdogService, roomId)
             }
             start()
         }

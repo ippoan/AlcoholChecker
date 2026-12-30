@@ -39,6 +39,9 @@ enum class AppEnvironment(
     }
 }
 
+/** 通話の部屋の一覧と端末の診断ログ (cf-alc-signaling)。環境は 1 つだけなので [AppEnvironment] で分けない */
+const val SIGNALING_URL = "https://alc-signaling.ippoan.org"
+
 /** [AppEnvironment] を SharedPreferences (`device_settings`) に永続化する単一 SoT。 */
 object EnvironmentStore {
     private const val PREFS = "device_settings"
