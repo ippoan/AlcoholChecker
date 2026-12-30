@@ -24,7 +24,9 @@ run_number カウンタ共有 (= versionCode 単調増加) で動く。
 
 1. 下書きの PR → `employee.yml` の検査。何も配られない
 2. master に入れる → 公開用が Play の内部テストに上がる。versionCode = その回の run_number
-3. その版を実機で試し、`employee-play-promote.yml` を手で動かす (versionCode とノート) → 会社用が**全員**に出る。取り消せないので、毎回ユーザーに確かめてから
+3. その版を実機で試し、`employee-play-promote.yml` を手で動かす (`app`・versionCode・ノート)。取り消せないので、毎回ユーザーに確かめてから
+   - `app=company` → 会社用が**全員**に出る
+   - `app=public` → 公開用が製品版の審査に進み、通ると自動で**一般公開**される (管理対象の公開はオフ)。ストアの説明やポリシーに関わる変更は、先にそちらを直す
 
 手元の試作は `EMPLOYEE_APPLICATION_ID=org.ippoan.employee.trial ./gradlew :employee:assembleDebug` で横に並べて入れる (Play の版とは署名が違い、上書きできない)。
 着信の名前の印: ★ = 電話アプリが出した、● = 社員アプリの通知と帯。試すときは「発信者情報のアプリ」を試作に切り替え、終わったら戻す。
