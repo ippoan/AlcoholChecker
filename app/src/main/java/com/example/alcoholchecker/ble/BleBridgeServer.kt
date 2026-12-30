@@ -15,6 +15,9 @@ class BleBridgeServer(port: Int = 9877) : WebSocketServer(InetSocketAddress("127
 
     var onCommand: ((String) -> Unit)? = null
 
+    /** つながっている画面が 1 つも無くなった (ページを閉じた・読み直した) */
+    var onNoClients: (() -> Unit)? = null
+
     override fun onOpen(conn: WebSocket?, handshake: ClientHandshake?) {
         Log.d(TAG, "Client connected: ${conn?.remoteSocketAddress}")
         conn?.send(JSONObject().apply {
@@ -26,6 +29,7 @@ class BleBridgeServer(port: Int = 9877) : WebSocketServer(InetSocketAddress("127
 
     override fun onClose(conn: WebSocket?, code: Int, reason: String?, remote: Boolean) {
         Log.d(TAG, "Client disconnected: $reason")
+        if (connections.isEmpty()) onNoClients?.invoke()
     }
 
     override fun onMessage(conn: WebSocket?, message: String?) {
