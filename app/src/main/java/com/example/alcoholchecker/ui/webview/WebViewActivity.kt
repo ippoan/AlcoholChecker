@@ -112,7 +112,8 @@ class WebViewActivity : AppCompatActivity() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
         bleAsking = false
-        if (isBleGranted(permissions)) {
+        // 許可の画面と自動付与 (Device Owner) が重なると、結果は空でも権限は付いている
+        if (isBleGranted(permissions) || hasBlePermissions()) {
             startBle()
         } else {
             Log.w(TAG, "BLE permissions denied")
@@ -294,13 +295,14 @@ class WebViewActivity : AppCompatActivity() {
         setupBackNavigation()
         setupNfc()
         startNfcBridgeServer()
+        // setupBle が許可を求める前に付けておく
+        val isDeviceOwner = autoGrantPermissionsIfDeviceOwner()
         setupBle()
         setupSerial()
         setupScreenCapture()
         startWatchdogService()
         startHeartbeat()
         startBridgeHealthCheck()
-        val isDeviceOwner = autoGrantPermissionsIfDeviceOwner()
         // Device Owner なら自動付与済み、それ以外はオーバーレイ権限を要求しない
         // (サイドロードアプリは設定UIから有効にできないため)
         requestCameraPermissionIfNeeded()
@@ -854,27 +856,21 @@ class WebViewActivity : AppCompatActivity() {
         if (!isDeviceOwner) releaseBle()
     }
 
-    private fun startBleWithPermission() {
-        val permissions = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            arrayOf(
-                Manifest.permission.BLUETOOTH_SCAN,
-                Manifest.permission.BLUETOOTH_CONNECT,
-            )
+    private val blePermissions: Array<String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
         } else {
-            arrayOf(
-                Manifest.permission.ACCESS_FINE_LOCATION
-            )
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
         }
 
-        val allGranted = permissions.all {
-            ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
-        }
+    private fun hasBlePermissions(): Boolean = blePermissions.all { hasPermission(it) }
 
-        if (allGranted) {
+    private fun startBleWithPermission() {
+        if (hasBlePermissions()) {
             startBle()
         } else if (!bleAsking) {
             bleAsking = true
-            blePermissionLauncher.launch(permissions)
+            blePermissionLauncher.launch(blePermissions)
         }
     }
 
