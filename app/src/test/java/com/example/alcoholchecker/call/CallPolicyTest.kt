@@ -1,6 +1,8 @@
 package com.example.alcoholchecker.call
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CallPolicyTest {
@@ -16,22 +18,55 @@ class CallPolicyTest {
         assertEquals(CallPresentation.FULL_SCREEN, CallPolicy.presentation(alarmRinging = false, canOpenDirectly = false))
     }
 
+    private val call = IncomingCall("r", "", isTest = false, until = 60_000)
+
+    private fun IncomingCall.isNewAfter(ms: Long, fromList: Boolean = false) =
+        CallPolicy.isNew(this, endedAt + ms, fromList)
+
     @Test
-    fun `終わったばかりの着信は、また届いても鳴らさない`() {
-        val call = IncomingCall("r", "", isTest = false, until = 60_000)
-        assertEquals(true, CallPolicy.isNew(null, 0))
-        assertEquals(false, CallPolicy.isNew(call, 30_000))
-        val rejected = call.copy(endedAt = 10_000)
-        assertEquals(false, CallPolicy.isNew(rejected, 10_000 + CallPolicy.REMEMBER_MS - 1))
-        assertEquals(true, CallPolicy.isNew(rejected, 10_000 + CallPolicy.REMEMBER_MS))
+    fun `出た・拒否した部屋は 5 分、不在と切れた部屋は 60 秒、送り直しを鳴らさない`() {
+        assertTrue(CallPolicy.isNew(null, 0, fromList = false))
+        for (reason in listOf(CallEnd.ANSWERED, CallEnd.REJECTED)) {
+            assertFalse(call.ended(reason, 10_000).isNewAfter(299_999))
+            assertTrue(call.ended(reason, 10_000).isNewAfter(300_000))
+        }
+        for (reason in listOf(CallEnd.MISSED, CallEnd.GONE)) {
+            assertFalse(call.ended(reason, 10_000).isNewAfter(59_999))
+            assertTrue(call.ended(reason, 10_000).isNewAfter(60_000))
+        }
+    }
+
+    @Test
+    fun `鳴っている間に同じ部屋が届いても、新しい着信にしない`() {
+        assertFalse(CallPolicy.isNew(call, 30_000, fromList = false))
+        assertFalse(CallPolicy.isNew(call, 30_000, fromList = true))
+    }
+
+    @Test
+    fun `一覧から消えた部屋がまた一覧に現れたら、かけ直しとしてすぐ鳴らす`() {
+        assertTrue(call.ended(CallEnd.GONE, 10_000).isNewAfter(1, fromList = true))
+        assertFalse(call.ended(CallEnd.REJECTED, 10_000).isNewAfter(1, fromList = true))
+    }
+
+    @Test
+    fun `一覧で見た部屋が消えたら切れたとみなし、見ていない部屋は変えない`() {
+        assertEquals(call, CallPolicy.afterList(call, emptySet(), 5))
+        val seen = CallPolicy.afterList(call, setOf("r"), 5)
+        assertTrue(seen.seen)
+        assertEquals(seen, CallPolicy.afterList(seen, setOf("r", "x"), 6))
+        val gone = CallPolicy.afterList(seen, setOf("x"), 7)
+        assertEquals(CallEnd.GONE to 7L, gone.end to gone.endedAt)
+        // 時刻は最初に消えたときのまま
+        assertEquals(gone, CallPolicy.afterList(gone, emptySet(), 9))
+        // 拒否した部屋も、消えたと分かればかけ直しを待たせない
+        assertEquals(CallEnd.GONE, CallPolicy.afterList(seen.ended(CallEnd.REJECTED, 6), emptySet(), 8).end)
     }
 
     @Test
     fun `鳴っているのは、終わっておらず時間内のものだけ`() {
-        val call = IncomingCall("r", "", isTest = false, until = 60_000)
-        assertEquals(true, call.isRinging(59_999))
-        assertEquals(false, call.isRinging(60_000))
-        assertEquals(false, call.copy(endedAt = 1).isRinging(2))
+        assertTrue(call.isRinging(59_999))
+        assertFalse(call.isRinging(60_000))
+        assertFalse(call.ended(CallEnd.ANSWERED, 1).isRinging(2))
     }
 
     @Test

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 import com.example.alcoholchecker.alarm.SeatAlarm
+import com.example.alcoholchecker.call.CallEnd
 import com.example.alcoholchecker.call.IncomingCalls
 import com.example.alcoholchecker.call.RoomWatcher
 import com.example.alcoholchecker.net.DeviceToken
@@ -91,7 +92,7 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
 
         if (data["type"] == "test_dismiss") {
             Log.w(TAG, "FCM test_dismiss received — dismissing test call")
-            IncomingCalls.dismiss(this, IncomingCalls.TEST_ROOM_ID)
+            IncomingCalls.end(this, IncomingCalls.TEST_ROOM_ID, CallEnd.ANSWERED)
             return
         }
 
@@ -131,10 +132,10 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
         }
 
         // 最初の新規 room で着信画面を表示
-        val roomId = newRoomIds.firstOrNull { IncomingCalls.isNew(this, it) } ?: return
+        val roomId = newRoomIds.firstOrNull { IncomingCalls.isNew(this, it, fromList = false) } ?: return
         Log.d(TAG, "Showing incoming call for room: $roomId (via FCM)")
 
-        IncomingCalls.showTenko(this, roomId)
+        IncomingCalls.showTenko(this, roomId, fromList = false)
     }
 
     private fun handleSettingsChanged() {

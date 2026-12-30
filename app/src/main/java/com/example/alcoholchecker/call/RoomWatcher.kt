@@ -3,6 +3,7 @@ package com.example.alcoholchecker.call
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import com.example.alcoholchecker.net.DeviceToken
 import com.example.alcoholchecker.net.SIGNALING_URL
@@ -19,6 +20,25 @@ class RoomWatcher(private val context: Context) {
         /** Active instance for cross-component access (e.g. IncomingCallActivity) */
         var activeInstance: RoomWatcher? = null
             private set
+
+        private const val CONNECT_TIMEOUT_MS = 30_000L
+
+        /** 送れなかった「出た」の部屋と、その時刻 (elapsedRealtime) */
+        private var pendingAnswer: Pair<String, Long>? = null
+
+        /** この端末が出たことを知らせ、ほかの端末の着信を止める。つながっていなければ、つながった後に 1 回送る */
+        fun notifyCallAnswered(roomId: String) {
+            val watcher = activeInstance
+            if (watcher?.sendCallAnswered(roomId) == true) return
+            synchronized(this) { pendingAnswer = roomId to SystemClock.elapsedRealtime() }
+            watcher?.reconnectNow()
+        }
+
+        /** 1 分を過ぎたら捨てる。ほかの端末も鳴り終わっていて、同じ部屋からのかけ直しを止めてしまうため */
+        private fun takePendingAnswer(): String? = synchronized(this) {
+            pendingAnswer.also { pendingAnswer = null }
+                ?.takeIf { SystemClock.elapsedRealtime() - it.second < CallPolicy.RING_MS }?.first
+        }
     }
 
     private var wsClient: WebSocketClient? = null
@@ -28,6 +48,19 @@ class RoomWatcher(private val context: Context) {
     private var isRunning = false
     private val handler = Handler(Looper.getMainLooper())
     private val connectAgain = Runnable { connect() }
+
+    /** 何回目の接続か。時間切れで見捨てた接続の応答を無視するため */
+    @Volatile
+    private var attempt = 0
+    private val giveUp = Runnable {
+        if (!connecting) return@Runnable
+        Log.w(TAG, "Connect timed out")
+        attempt++
+        wsClient?.close()
+        wsClient = null
+        connecting = false
+        scheduleReconnect()
+    }
 
     // 下の 2 つはメインスレッドだけで触る
     /** 鍵を取り始めてから、つながるか失敗するまで */
@@ -78,25 +111,28 @@ class RoomWatcher(private val context: Context) {
             return
         }
         connecting = true
+        val current = ++attempt
+        handler.postDelayed(giveUp, CONNECT_TIMEOUT_MS)
         // 鍵は 1 時間で切れるので、繋ぐたびに取る (通信するので別スレッド)
         Thread {
             val token = DeviceToken.get(context)
             handler.post {
                 when {
-                    !isRunning -> connecting = false
+                    !isRunning || current != attempt -> Unit
                     token == null -> {
                         connecting = false
+                        handler.removeCallbacks(giveUp)
                         Log.w(TAG, "No device token, not connecting")
                         postLog(deviceId, "connect skipped: no device token")
                         scheduleReconnect()
                     }
-                    else -> open(deviceId, token)
+                    else -> open(deviceId, token, current)
                 }
             }
         }.start()
     }
 
-    private fun open(deviceId: String, token: String) {
+    private fun open(deviceId: String, token: String, current: Int) {
         // 鍵が入るので、この URL はログに出さない
         val wsUrl = SIGNALING_URL.replace("https://", "wss://") +
             "/watch-rooms?device_id=${encode(deviceId)}&token=${encode(token)}"
@@ -106,19 +142,25 @@ class RoomWatcher(private val context: Context) {
 
         wsClient = object : WebSocketClient(URI(wsUrl)) {
             override fun onOpen(handshakedata: ServerHandshake?) {
+                if (current != attempt) {
+                    close()
+                    return
+                }
                 Log.d(TAG, "Connected to watch-rooms")
                 postLog(deviceId, "onOpen: connected to watch-rooms")
                 isConnected = true
                 handler.post {
                     connecting = false
                     failures = 0
+                    handler.removeCallbacks(giveUp)
                 }
                 onConnectionStateChanged?.invoke(true)
                 sendSchedule()
+                takePendingAnswer()?.let { sendCallAnswered(it) }
             }
 
             override fun onMessage(message: String?) {
-                message ?: return
+                if (message == null || current != attempt) return
                 Log.d(TAG, "Received: $message")
                 handleMessage(message)
             }
@@ -126,12 +168,14 @@ class RoomWatcher(private val context: Context) {
             override fun onClose(code: Int, reason: String?, remote: Boolean) {
                 Log.d(TAG, "Disconnected: code=$code reason=$reason")
                 postLog(deviceId, "onClose: code=$code reason=$reason remote=$remote")
+                if (current != attempt) return
                 // 一度もつながらずに閉じた。鍵が断られたのかもしれないので、次は取り直す
                 if (!isConnected) DeviceToken.clearCache()
                 isConnected = false
                 onConnectionStateChanged?.invoke(false)
                 handler.post {
                     connecting = false
+                    handler.removeCallbacks(giveUp)
                     scheduleReconnect()
                 }
             }
@@ -187,7 +231,7 @@ class RoomWatcher(private val context: Context) {
 
                     // Track notified rooms for FCM dedup
                     notifiedRooms.removeAll(removedRooms)
-                    removedRooms.forEach { IncomingCalls.forgetEnded(context, it) }
+                    IncomingCalls.onRooms(context, newRooms)
                     for (roomId in addedRooms) {
                         notifiedRooms.add(roomId)
                         Log.d(TAG, "New room detected: $roomId")
@@ -210,17 +254,16 @@ class RoomWatcher(private val context: Context) {
     /** Check if a room was already notified via WebSocket (for FCM dedup) */
     fun hasNotifiedRoom(roomId: String): Boolean = roomId in notifiedRooms
 
-    /** Notify server that this device answered a call, so other devices can dismiss */
-    fun notifyCallAnswered(roomId: String) {
-        try {
-            val msg = JSONObject().apply {
-                put("type", "call_answered")
-                put("roomId", roomId)
-            }
-            wsClient?.send(msg.toString())
+    private fun sendCallAnswered(roomId: String): Boolean {
+        val client = wsClient
+        if (!isConnected || client == null) return false
+        return try {
+            client.send(JSONObject().put("type", "call_answered").put("roomId", roomId).toString())
             Log.d(TAG, "Sent call_answered: $roomId")
+            true
         } catch (e: Exception) {
             Log.e(TAG, "Failed to send call_answered", e)
+            false
         }
     }
 

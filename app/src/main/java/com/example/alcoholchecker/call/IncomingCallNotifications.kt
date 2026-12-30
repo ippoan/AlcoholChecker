@@ -24,6 +24,8 @@ internal object IncomingCallNotifications {
     private const val CH_SILENT = "incoming_call_silent"
     private const val CH_STATUS = "incoming_call_status"
 
+    private const val ACTION_OPEN_MISSED = "com.example.alcoholchecker.OPEN_MISSED_CALL"
+
     private fun nm(ctx: Context) = ctx.getSystemService(NotificationManager::class.java)
 
     private fun ensureChannels(ctx: Context) {
@@ -79,7 +81,8 @@ internal object IncomingCallNotifications {
         ensureChannels(ctx)
         val open = PendingIntent.getActivity(
             ctx, 0,
-            Intent(ctx, WebViewActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            // WatchdogService の通知の PendingIntent (画面を作り直す) と同じものにならないよう、action で分ける
+            Intent(ctx, WebViewActivity::class.java).setAction(ACTION_OPEN_MISSED).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE,
         )
         nm(ctx).notify(
@@ -113,7 +116,7 @@ internal object IncomingCallNotifications {
 
     private fun activityIntent(ctx: Context, roomId: String, answer: Boolean) = PendingIntent.getActivity(
         ctx, if (answer) 1 else 0,
-        IncomingCallActivity.intent(ctx, roomId, ring = false)
+        IncomingCallActivity.intent(ctx, roomId)
             .putExtra(IncomingCallActivity.EXTRA_ANSWER, answer)
             .setData(roomUri(roomId)),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -128,8 +131,8 @@ class IncomingCallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val roomId = intent.data?.schemeSpecificPart ?: return
         when (intent.action) {
-            ACTION_REJECT -> IncomingCalls.dismiss(context, roomId)
-            ACTION_TIMEOUT -> IncomingCalls.timeout(context, roomId)
+            ACTION_REJECT -> IncomingCalls.end(context, roomId, CallEnd.REJECTED)
+            ACTION_TIMEOUT -> IncomingCalls.end(context, roomId, CallEnd.MISSED)
         }
     }
 

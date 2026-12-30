@@ -51,6 +51,7 @@ import com.example.alcoholchecker.nfc.NfcBridgeServer
 import com.example.alcoholchecker.nfc.NfcReader
 import com.example.alcoholchecker.alarm.SeatAlarm
 import com.example.alcoholchecker.alarm.SeatAlarmPermissions
+import com.example.alcoholchecker.call.CallEnd
 import com.example.alcoholchecker.call.IncomingCallActivity
 import com.example.alcoholchecker.call.IncomingCalls
 import com.example.alcoholchecker.call.RoomWatcher
@@ -110,7 +111,7 @@ class WebViewActivity : AppCompatActivity() {
     ) { permissions ->
         val allGranted = permissions.entries.all { it.value }
         if (allGranted) {
-            startBleScan()
+            startBle()
         } else {
             Log.w(TAG, "BLE permissions denied")
         }
@@ -609,7 +610,7 @@ class WebViewActivity : AppCompatActivity() {
         if (released) return
         released = true
         btPairing.cancel()
-        bleDeviceManager?.destroy()
+        bleDeviceManager?.release()
         bleDeviceManager = null
         usbSerialManager?.destroy()
         usbSerialManager = null
@@ -777,8 +778,8 @@ class WebViewActivity : AppCompatActivity() {
             onCommand = { command ->
                 runOnUiThread {
                     when (command) {
-                        "scan" -> startBleScan()
-                        "reset" -> bleDeviceManager?.resetAndRescan()
+                        "scan" -> onBlePressed(reset = false)
+                        "reset" -> onBlePressed(reset = true)
                         "stop" -> bleDeviceManager?.stopScan()
                     }
                 }
@@ -787,17 +788,38 @@ class WebViewActivity : AppCompatActivity() {
         }
 
         // Setup BLE device manager
-        bleDeviceManager = BleDeviceManager(this).apply {
+        bleDeviceManager = BleDeviceManager(this, always = isDeviceOwner).apply {
             onDataReceived = { json ->
                 bleBridgeServer?.broadcastData(json)
             }
         }
 
-        // Request permissions and start scanning
-        requestBlePermissions()
+        // キオスクだけが、開いたらすぐ探す。ほかの端末は、画面で機器の接続を押すまで許可も求めない
+        if (isDeviceOwner) startBleWithPermission()
     }
 
-    private fun requestBlePermissions() {
+    private val isDeviceOwner: Boolean by lazy {
+        getSystemService(android.app.admin.DevicePolicyManager::class.java)?.isDeviceOwnerApp(packageName) == true
+    }
+
+    /** 許可の画面から戻った後に、つなぎ直す ("reset") か */
+    private var bleReset = false
+
+    /** 画面で機器の接続を押した ("scan"・"reset") */
+    private fun onBlePressed(reset: Boolean) {
+        // 裏にいる間は機器をつかまない
+        if (!isDeviceOwner && !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return
+        bleReset = reset
+        startBleWithPermission()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // 近くのキオスクが体温計・血圧計を使えるように放す。戻っても、押すまでつながない
+        if (!isDeviceOwner) bleDeviceManager?.release()
+    }
+
+    private fun startBleWithPermission() {
         val permissions = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             arrayOf(
                 Manifest.permission.BLUETOOTH_SCAN,
@@ -814,14 +836,17 @@ class WebViewActivity : AppCompatActivity() {
         }
 
         if (allGranted) {
-            startBleScan()
+            startBle()
         } else {
             blePermissionLauncher.launch(permissions)
         }
     }
 
-    private fun startBleScan() {
-        bleDeviceManager?.startScan()
+    private fun startBle() {
+        val ble = bleDeviceManager ?: return
+        ble.enable()
+        if (bleReset) ble.resetAndRescan() else ble.startScan()
+        bleReset = false
     }
 
     private fun setupSerial() {
@@ -1295,11 +1320,11 @@ class WebViewActivity : AppCompatActivity() {
         roomWatcher = RoomWatcher(this).apply {
             onNewRoom = { roomId ->
                 Log.i(TAG, "New tenko room: $roomId")
-                IncomingCalls.showTenko(this@WebViewActivity, roomId)
+                IncomingCalls.showTenko(this@WebViewActivity, roomId, fromList = true)
             }
             onRoomAnswered = { roomId ->
                 Log.i(TAG, "Room answered: $roomId → dismissing incoming call if showing")
-                IncomingCalls.dismiss(this@WebViewActivity, roomId)
+                IncomingCalls.end(this@WebViewActivity, roomId, CallEnd.ANSWERED)
             }
             onConnectionStateChanged = { connected ->
                 runOnUiThread {

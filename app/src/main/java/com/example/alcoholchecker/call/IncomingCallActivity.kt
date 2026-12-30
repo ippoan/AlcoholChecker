@@ -27,7 +27,6 @@ class IncomingCallActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "IncomingCallActivity"
         private const val EXTRA_ROOM_ID = "extra_room_id"
-        private const val EXTRA_RING = "extra_ring"
 
         /** 通知の「出る」から開いた */
         const val EXTRA_ANSWER = "extra_answer"
@@ -40,12 +39,10 @@ class IncomingCallActivity : AppCompatActivity() {
         internal var visible = false
             private set
 
-        /** @param ring 画面が鳴らす。通知が鳴らしているときは false */
-        internal fun intent(ctx: Context, roomId: String, ring: Boolean): Intent =
+        internal fun intent(ctx: Context, roomId: String): Intent =
             Intent(ctx, IncomingCallActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .putExtra(EXTRA_ROOM_ID, roomId)
-                .putExtra(EXTRA_RING, ring)
 
         // 下の 3 つはメインスレッドから呼ぶ
 
@@ -88,13 +85,14 @@ class IncomingCallActivity : AppCompatActivity() {
             rejectCall()
         }
 
-        handleIntent()
+        // 回転で作り直されたときは、もう一度「出る」にしない
+        handleIntent(answer = savedInstanceState == null && intent.getBooleanExtra(EXTRA_ANSWER, false))
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIntent()
+        handleIntent(answer = intent.getBooleanExtra(EXTRA_ANSWER, false))
     }
 
     override fun onStart() {
@@ -107,9 +105,8 @@ class IncomingCallActivity : AppCompatActivity() {
         super.onStop()
     }
 
-    private fun handleIntent() {
+    private fun handleIntent(answer: Boolean) {
         val call = intent.getStringExtra(EXTRA_ROOM_ID)?.let { IncomingCalls.find(this, it) }
-        // 同じ着信の通知を押しただけなら、鳴らしたままにする
         if (call == null || call.roomId != this.call?.roomId) stopRingtoneAndVibration()
         this.call = call
         if (call == null) {
@@ -119,22 +116,30 @@ class IncomingCallActivity : AppCompatActivity() {
         }
         binding.textCallerName.text = call.callerName
         when {
-            intent.getBooleanExtra(EXTRA_ANSWER, false) -> answerWhenUnlocked()
-            intent.getBooleanExtra(EXTRA_RING, false) && !SeatAlarm.isRinging(this) -> startRingtoneAndVibration()
+            answer -> answerWhenUnlocked(call)
+            // どちらが鳴らすかは intent でなく着信の記録で決める。通知を押しても・回転しても変わらない
+            !call.screenRings -> stopRingtoneAndVibration()
+            vibrator == null && ringtone == null -> startRingtoneAndVibration()
         }
     }
 
     /** 通知の「出る」。点呼の画面はロックの下に隠れるので、ロックが外れてから出る */
-    private fun answerWhenUnlocked() {
+    private fun answerWhenUnlocked(call: IncomingCall) {
         val keyguard = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
         if (!keyguard.isKeyguardLocked) {
             answerCall()
             return
         }
+        // 解除に手間取っても不在にしない
+        stopRingtoneAndVibration()
+        IncomingCalls.end(this, call.roomId, CallEnd.ANSWERED, closeScreen = false)
         keyguard.requestDismissKeyguard(
             this,
             object : KeyguardManager.KeyguardDismissCallback() {
                 override fun onDismissSucceeded() = answerCall()
+
+                // 解除を頼めなかった。先に進めておけば、自分で解除したときに点呼の画面が出ている
+                override fun onDismissError() = answerCall()
             },
         )
     }
@@ -195,7 +200,7 @@ class IncomingCallActivity : AppCompatActivity() {
     private fun answerCall() {
         val call = call ?: return
         Log.d(TAG, "Call answered")
-        IncomingCalls.dismiss(this, call.roomId)
+        IncomingCalls.end(this, call.roomId, CallEnd.ANSWERED)
 
         if (call.isTest) {
             Log.d(TAG, "Test call answered — dismissing other devices via FCM")
@@ -205,7 +210,7 @@ class IncomingCallActivity : AppCompatActivity() {
 
         val roomId = call.roomId
         // Notify server so other devices dismiss their incoming call
-        RoomWatcher.activeInstance?.notifyCallAnswered(roomId)
+        RoomWatcher.notifyCallAnswered(roomId)
         Log.d(TAG, "Navigating to tenko room: $roomId")
 
         val navIntent = Intent(this, WebViewActivity::class.java).apply {
@@ -247,7 +252,7 @@ class IncomingCallActivity : AppCompatActivity() {
 
     private fun rejectCall() {
         Log.d(TAG, "Call rejected")
-        call?.let { IncomingCalls.dismiss(this, it.roomId) }
+        call?.let { IncomingCalls.end(this, it.roomId, CallEnd.REJECTED) }
     }
 
     override fun onDestroy() {

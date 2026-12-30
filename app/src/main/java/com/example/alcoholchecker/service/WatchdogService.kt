@@ -10,6 +10,7 @@ import android.os.IBinder
 import android.provider.Settings
 import android.util.Log
 import com.example.alcoholchecker.alarm.SeatAlarm
+import com.example.alcoholchecker.call.CallEnd
 import com.example.alcoholchecker.call.IncomingCalls
 import com.example.alcoholchecker.call.RoomWatcher
 import com.example.alcoholchecker.net.DeviceToken
@@ -199,11 +200,11 @@ class WatchdogService : Service() {
         roomWatcher = RoomWatcher(this).apply {
             onNewRoom = { roomId ->
                 Log.d(TAG, "Incoming tenko call: $roomId")
-                IncomingCalls.showTenko(this@WatchdogService, roomId)
+                IncomingCalls.showTenko(this@WatchdogService, roomId, fromList = true)
             }
             onRoomAnswered = { roomId ->
                 Log.d(TAG, "Room answered: $roomId → dismissing incoming call if showing")
-                IncomingCalls.dismiss(this@WatchdogService, roomId)
+                IncomingCalls.end(this@WatchdogService, roomId, CallEnd.ANSWERED)
             }
             start()
         }
