@@ -6,6 +6,8 @@ import android.provider.Settings
 import android.util.Log
 import com.example.alcoholchecker.net.DeviceToken
 import com.example.alcoholchecker.net.EnvironmentStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -14,7 +16,6 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
-import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -49,14 +50,17 @@ internal object SeatAlarmReceipts {
     private const val MAX_PENDING = 50
     private val RETRY_DELAYS_MS = listOf(0L, 5_000L, 30_000L)
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // 知らせの失敗でプロセスを落とすと、警報まで止まる
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> Log.e(TAG, "receipts failed", e) },
+    )
     private val inFlight = mutableSetOf<SeatAlarmReceipt>()
 
     fun report(ctx: Context, deliveryId: String?, event: String, priority: String?, elapsedAt: Long) {
         if (deliveryId.isNullOrEmpty()) return
         val app = ctx.applicationContext
-        val receipt = SeatAlarmReceipt(deliveryId, event, priority, elapsedAt, bootCount(app))
         scope.launch {
+            val receipt = SeatAlarmReceipt(deliveryId, event, priority, elapsedAt, bootCount(app))
             synchronized(this@SeatAlarmReceipts) {
                 val pending = load(app)
                 if (receipt in pending) return@launch
@@ -122,8 +126,10 @@ internal object SeatAlarmReceipts {
             } finally {
                 conn.disconnect()
             }
-        } catch (e: IOException) {
-            Log.w(TAG, "receipt ${receipt.event} failed: ${e.message}")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "receipt ${receipt.event} failed", e)
             false
         }
     }

@@ -3,7 +3,9 @@ package com.example.alcoholchecker.alarm
 import android.app.Service
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -24,6 +26,7 @@ class SeatAlarmService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var sounding = false
     private var renewAt = 0L
+    private var logAudio = false
 
     override fun onCreate() {
         super.onCreate()
@@ -77,12 +80,28 @@ class SeatAlarmService : Service() {
             getSystemService(Vibrator::class.java)
                 .vibrate(VibrationEffect.createWaveform(longArrayOf(0, 800, 400), 0), ATTRIBUTES)
         }
-        if (player?.isPlaying != true) {
+        if (player?.isPlaying == true) {
+            if (logAudio) logAudioState()
+        } else {
             player?.release()
             player = createPlayer()
+            logAudio = player != null
             // 音が出せないときは、鳴り続ける通知で代える
             SeatAlarmNotifications.setSoundFallback(this, player == null)
         }
+    }
+
+    /** OS に無音にされても isPlaying は真のことがある。出口が決まった次の回に 1 行残し、実機で見分ける */
+    private fun logAudioState() {
+        logAudio = false
+        val am = getSystemService(AudioManager::class.java)
+        val stream = AudioManager.STREAM_ALARM
+        val route = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) player?.routedDevice?.type?.toString() else "?"
+        Log.i(
+            TAG,
+            "audio volume=${am.getStreamVolume(stream)}/${am.getStreamMaxVolume(stream)} " +
+                "muted=${am.isStreamMute(stream)} route=${route ?: "none"}",
+        )
     }
 
     private fun createPlayer(): MediaPlayer? {

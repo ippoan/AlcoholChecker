@@ -314,8 +314,8 @@ class WebViewActivity : AppCompatActivity() {
                 applyEnvironmentFromDeepLink(deepLinkUrl)
                 requestPhonePermissionIfNeeded()
                 binding.webView.loadUrl(deepLinkUrl)
-            } else if (intent?.action == ACTION_NAVIGATE_TENKO) {
-                // 着信に出たとき、下にあった画面が handOver で終わっていると、ここへ新しく来る
+            } else if (previous != null && intent?.action == ACTION_NAVIGATE_TENKO) {
+                // 着信の下にあった画面が handOver で終わっていると、onNewIntent でなくここへ来る
                 navigateToRemoteTenko(intent.getStringExtra(EXTRA_ROOM_ID))
             } else {
                 binding.webView.loadUrl("${apiBase()}/")

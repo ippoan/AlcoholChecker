@@ -1,5 +1,6 @@
 package com.example.alcoholchecker.alarm
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
@@ -7,6 +8,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import androidx.lifecycle.Lifecycle
+import com.example.alcoholchecker.ui.webview.WebViewActivity
 
 internal const val TAG = "SeatAlarm"
 
@@ -98,13 +101,31 @@ object SeatAlarm {
             Log.e(TAG, "service not started", e)
             SeatAlarmNotifications.setSoundFallback(ctx, true)
         }
-        main.post { SeatAlarmActivity.refresh() }
+        main.post {
+            SeatAlarmActivity.refresh()
+            // 通知が切れていると「止める」の入口が無い。アプリを使っている最中なら画面を直接開く
+            if (!SeatAlarmNotifications.enabled(ctx)) {
+                WebViewActivity.activeInstance
+                    ?.takeIf { it.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
+                    ?.let { openScreen(it) }
+            }
+        }
     }
 
-    /** アプリを開いたとき。前に落ちて残ったもの (鳴りかけ・上げたままの音量) を片付ける */
-    fun onAppOpened(ctx: Context) {
-        if (isRinging(ctx)) resume(ctx) else restoreVolume(ctx)
-        SeatAlarmReceipts.flush(ctx)
+    /** アプリの画面が前に出るたびに呼ぶ。鳴っていれば「止める」画面を開き、いなければ残ったもの (上げたままの音量) を片付ける */
+    fun onAppOpened(activity: Activity) {
+        if (isRinging(activity)) {
+            resume(activity)
+            openScreen(activity)
+        } else {
+            restoreVolume(activity)
+        }
+        SeatAlarmReceipts.flush(activity)
+    }
+
+    /** 前に出ている画面からだけ呼ぶ (裏からは OS に断られる) */
+    private fun openScreen(activity: Activity) {
+        if (isRinging(activity) && !SeatAlarmActivity.visible) activity.startActivity(SeatAlarmActivity.intent(activity))
     }
 
     /**
