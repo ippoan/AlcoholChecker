@@ -11,4 +11,10 @@
         <item name="windowNoTitle">true</item>
         <item name="android:windowFullscreen">true</item>
     </style>
+
+    <style name="Theme.AlcoholChecker.SeatAlarm" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/seat_alarm_bg</item>
+        <item name="android:statusBarColor">@color/seat_alarm_bg</item>
+        <item name="android:navigationBarColor">@color/seat_alarm_bg</item>
+    </style>
 </resources>

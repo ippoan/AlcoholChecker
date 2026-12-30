@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.IBinder
 import android.provider.Settings
 import android.util.Log
+import com.example.alcoholchecker.alarm.SeatAlarm
 import com.example.alcoholchecker.call.IncomingCallActivity
 import com.example.alcoholchecker.call.RoomWatcher
 import com.example.alcoholchecker.net.DeviceToken
@@ -65,7 +66,8 @@ class WatchdogService : Service() {
                 while (true) {
                     delay(CHECK_INTERVAL_MS)
                     val elapsed = System.currentTimeMillis() - lastHeartbeat.get()
-                    if (elapsed > HEARTBEAT_TIMEOUT_MS) {
+                    // 席の警報が鳴っている間は落とさない
+                    if (elapsed > HEARTBEAT_TIMEOUT_MS && !SeatAlarm.isRinging(this@WatchdogService)) {
                         Log.e(TAG, "Heartbeat timeout (${elapsed}ms) - killing process")
                         exitProcess(1)
                     }

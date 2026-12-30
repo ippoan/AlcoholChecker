@@ -14,6 +14,7 @@ import android.nfc.Tag
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.GeolocationPermissions
@@ -47,6 +48,8 @@ import com.example.alcoholchecker.net.EnvironmentStore
 import com.example.alcoholchecker.nfc.CardType
 import com.example.alcoholchecker.nfc.NfcBridgeServer
 import com.example.alcoholchecker.nfc.NfcReader
+import com.example.alcoholchecker.alarm.SeatAlarm
+import com.example.alcoholchecker.alarm.SeatAlarmPermissions
 import com.example.alcoholchecker.call.IncomingCallActivity
 import com.example.alcoholchecker.call.RoomWatcher
 import com.example.alcoholchecker.screencapture.ScreenCaptureBridgeServer
@@ -267,7 +270,10 @@ class WebViewActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val previous = activeInstance
         activeInstance = this
+        // 橋のポートと USB は 1 つしか無いので、下の準備より先に古い画面から引き継ぐ
+        previous?.handOver()
         binding = ActivityWebviewBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -308,9 +314,42 @@ class WebViewActivity : AppCompatActivity() {
                 applyEnvironmentFromDeepLink(deepLinkUrl)
                 requestPhonePermissionIfNeeded()
                 binding.webView.loadUrl(deepLinkUrl)
+            } else if (previous != null && intent?.action == ACTION_NAVIGATE_TENKO) {
+                // 着信の下にあった画面が handOver で終わっていると、onNewIntent でなくここへ来る
+                navigateToRemoteTenko(intent.getStringExtra(EXTRA_ROOM_ID))
             } else {
                 binding.webView.loadUrl("${apiBase()}/")
             }
+        }
+        if (previous != null) binding.root.post { bringIncomingCallToFront() }
+    }
+
+    /**
+     * QR や App Link から、別の task に 2 つ目の画面が開かれた。後から開いた方を使い、こちらは終わる。
+     * onDestroy は新しい画面の準備より後に来るので、機器とポートはここで放す。
+     */
+    private fun handOver() {
+        fileLog("another WebViewActivity opened, handing over")
+        releaseDevices()
+        // 古いページを残すと、二重起動とみなされる。端末登録の送信中なら、応答を保存し終えるまで待つ
+        val webView = binding.webView
+        val wait = if (webView.url?.contains("/device-claim") == true) 30_000L else 0L
+        android.os.Handler(mainLooper).postDelayed({
+            (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+            webView.destroy()
+        }, wait)
+        // task ごと消すと、上に載っている着信や QR の画面も消える
+        finish()
+    }
+
+    /** 着信の画面は履歴に出ない。古い画面の task に残ったままだと、鳴っているのに出られなくなる */
+    private fun bringIncomingCallToFront() {
+        try {
+            getSystemService(android.app.ActivityManager::class.java).appTasks
+                .find { it.taskInfo?.topActivity?.className == IncomingCallActivity::class.java.name }
+                ?.moveToFront()
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "incoming call task not moved", e)
         }
     }
 
@@ -426,6 +465,7 @@ class WebViewActivity : AppCompatActivity() {
                     true
                 } catch (_: Exception) { false }
             }
+            if (released) return
             if (!alive) {
                 Log.w(TAG, "${bridge.name} bridge dead, restarting")
                 bridge.restart()
@@ -519,11 +559,32 @@ class WebViewActivity : AppCompatActivity() {
         super.onResume()
         enableNfcForegroundDispatch()
         WatchdogService.sendHeartbeat()
+        SeatAlarm.onAppOpened(this)
+        showSeatAlarmHint()
 
         // プロビジョニング後の初回 onCreate で自動登録が動かなかった場合のリカバリ
         if (!isAutoRegistering && isDeviceOwnerNeedingRegistration()) {
             fileLog("onResume: retrying auto-registration")
             autoRegisterDeviceOwner()
+        }
+    }
+
+    /** 席の警報に要る許可が足りないときの案内 (Device Owner には出ない) */
+    private fun showSeatAlarmHint() {
+        val missing = SeatAlarmPermissions.hint(this)
+        binding.seatAlarmHint.visibility = if (missing == null) View.GONE else View.VISIBLE
+        if (missing == null) return
+        binding.seatAlarmHintText.text = missing.message
+        binding.seatAlarmHintOpen.setOnClickListener {
+            try {
+                startActivity(missing.settings)
+            } catch (e: android.content.ActivityNotFoundException) {
+                Log.w(TAG, "no settings screen for seat alarm permission", e)
+            }
+        }
+        binding.seatAlarmHintClose.setOnClickListener {
+            SeatAlarmPermissions.dismissHint(this)
+            binding.seatAlarmHint.visibility = View.GONE
         }
     }
 
@@ -535,31 +596,39 @@ class WebViewActivity : AppCompatActivity() {
     override fun onDestroy() {
         if (activeInstance === this) activeInstance = null
         super.onDestroy()
+        releaseDevices()
+    }
+
+    /** [releaseDevices] の後は、遅れて届いた応答や許可の結果で機器・着信の待ち受けを始めない */
+    private var released = false
+
+    /** 機器・橋のポート・着信の待ち受けを放す。2 回目は何もしない (引き継いだ画面の分を止めない) */
+    private fun releaseDevices() {
+        if (released) return
+        released = true
         btPairing.cancel()
         bleDeviceManager?.destroy()
+        bleDeviceManager = null
         usbSerialManager?.destroy()
-        try {
-            bleBridgeServer?.stop(1000)
-        } catch (e: Exception) {
-            Log.e(TAG, "Error stopping BLE bridge server", e)
-        }
-        try {
-            nfcBridgeServer?.stop(1000)
-        } catch (e: Exception) {
-            Log.e(TAG, "Error stopping NFC bridge server", e)
-        }
-        try {
-            fc1200BridgeServer?.stop(1000)
-        } catch (e: Exception) {
-            Log.e(TAG, "Error stopping FC-1200 bridge server", e)
-        }
-        try {
-            screenCaptureBridgeServer?.stop(1000)
-        } catch (e: Exception) {
-            Log.e(TAG, "Error stopping ScreenCapture bridge server", e)
-        }
+        usbSerialManager = null
+        stopBridge(bleBridgeServer, "BLE")
+        bleBridgeServer = null
+        stopBridge(nfcBridgeServer, "NFC")
+        nfcBridgeServer = null
+        stopBridge(fc1200BridgeServer, "FC-1200")
+        fc1200BridgeServer = null
+        stopBridge(screenCaptureBridgeServer, "ScreenCapture")
+        screenCaptureBridgeServer = null
         stopScreenCapture()
-        roomWatcher?.stop()
+        stopRoomWatcher()
+    }
+
+    private fun stopBridge(server: WebSocketServer?, name: String) {
+        try {
+            server?.stop(1000)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error stopping $name bridge server", e)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1215,7 +1284,7 @@ class WebViewActivity : AppCompatActivity() {
     }
 
     private fun startRoomWatcher() {
-        if (roomWatcher != null) return
+        if (roomWatcher != null || released) return
         roomWatcher = RoomWatcher(this, SIGNALING_URL).apply {
             onNewRoom = { roomId ->
                 Log.i(TAG, "New tenko room: $roomId → showing incoming call screen")
@@ -1303,7 +1372,7 @@ class WebViewActivity : AppCompatActivity() {
                 .remove("settings_token")  // 旧デバイスの token は無効 — setSettingsToken で再設定される
                 .apply()
             // デバイス登録直後に着信設定を取得してRoomWatcherを起動
-            runOnUiThread { fetchDeviceSettingsAndAutoStart() }
+            runOnUiThread { (activeInstance ?: this@WebViewActivity).fetchDeviceSettingsAndAutoStart() }
         }
 
         @JavascriptInterface
@@ -1364,7 +1433,7 @@ class WebViewActivity : AppCompatActivity() {
             // setDeviceId が credential 無しで走らせた設定取得を再実行する。
             // registerFcmTokenIfNeeded は成功時マーカーで skip 判定するので冪等
             // (403 で失敗していた登録だけが device JWT 付きで再試行される)。
-            runOnUiThread { fetchDeviceSettingsAndAutoStart() }
+            runOnUiThread { (activeInstance ?: this@WebViewActivity).fetchDeviceSettingsAndAutoStart() }
         }
 
         /** 端末登録を native 側で完全にリセットする (デバイス設定タブのリセットボタン用)。
