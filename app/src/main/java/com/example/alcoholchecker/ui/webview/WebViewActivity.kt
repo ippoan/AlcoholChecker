@@ -1324,7 +1324,7 @@ class WebViewActivity : AppCompatActivity() {
             }
             onRoomAnswered = { roomId ->
                 Log.i(TAG, "Room answered: $roomId → dismissing incoming call if showing")
-                IncomingCalls.end(this@WebViewActivity, roomId, CallEnd.ANSWERED)
+                IncomingCalls.end(this@WebViewActivity, roomId, CallEnd.ANSWERED_ELSEWHERE)
             }
             onConnectionStateChanged = { connected ->
                 runOnUiThread {

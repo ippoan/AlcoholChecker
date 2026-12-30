@@ -7,15 +7,21 @@ package com.example.alcoholchecker.call
  * 送り直しとかけ直しを FCM だけでは見分けられない。
  */
 enum class CallEnd(val quietMs: Long) {
-    /** この携帯かほかの端末が出た */
+    /** この携帯で出た */
     ANSWERED(5 * 60_000L),
+
+    /** ほかの端末が出た */
+    ANSWERED_ELSEWHERE(5 * 60_000L),
     REJECTED(5 * 60_000L),
 
     /** 出ないまま鳴り終わった */
     MISSED(60_000L),
 
     /** 部屋の一覧から消えた (相手が切った) */
-    GONE(60_000L),
+    GONE(60_000L);
+
+    /** サーバーの「呼び出しの記録」へ知らせる名前 */
+    val event: String get() = name.lowercase()
 }
 
 /**
@@ -23,6 +29,9 @@ enum class CallEnd(val quietMs: Long) {
  * @param until ここまで鳴らす。過ぎたら不在
  * @param seen サーバーの部屋の一覧 (WebSocket) で見たことがある
  * @param screenRings 着信の画面が鳴らす。false なら通知が鳴らすか、席の警報中で鳴らさない
+ * @param end 今の終わり方。出た後に部屋が消えれば [CallEnd.GONE] に替わる (鳴らさない時間を決める)
+ * @param result 最初の終わり方。サーバーへ知らせるのはこちら
+ * @param deliveryId この着信を知らせた FCM の記録の id。WebSocket で先に鳴ったら、FCM が届くまで null
  */
 data class IncomingCall(
     val roomId: String,
@@ -33,10 +42,21 @@ data class IncomingCall(
     val screenRings: Boolean = false,
     val end: CallEnd? = null,
     val endedAt: Long = 0,
+    val result: CallEnd? = null,
+    val resultAt: Long = 0,
+    val deliveryId: String? = null,
 ) {
     fun isRinging(now: Long): Boolean = end == null && now < until
 
-    fun ended(reason: CallEnd, now: Long) = copy(end = reason, endedAt = now)
+    fun ended(reason: CallEnd, now: Long) = copy(
+        end = reason,
+        endedAt = now,
+        result = result ?: reason,
+        resultAt = if (result == null) now else resultAt,
+    )
+
+    /** 後から届いた FCM の id を付ける。もう在れば、同じ部屋の別の送信なので付けない */
+    fun withDelivery(id: String) = if (deliveryId == null) copy(deliveryId = id) else this
 }
 
 /** 着信の出し方 */

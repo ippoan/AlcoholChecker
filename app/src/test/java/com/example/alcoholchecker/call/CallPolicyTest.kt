@@ -26,7 +26,7 @@ class CallPolicyTest {
     @Test
     fun `出た・拒否した部屋は 5 分、不在と切れた部屋は 60 秒、送り直しを鳴らさない`() {
         assertTrue(CallPolicy.isNew(null, 0, fromList = false))
-        for (reason in listOf(CallEnd.ANSWERED, CallEnd.REJECTED)) {
+        for (reason in listOf(CallEnd.ANSWERED, CallEnd.ANSWERED_ELSEWHERE, CallEnd.REJECTED)) {
             assertFalse(call.ended(reason, 10_000).isNewAfter(299_999))
             assertTrue(call.ended(reason, 10_000).isNewAfter(300_000))
         }
@@ -76,6 +76,38 @@ class CallPolicyTest {
         assertEquals(gone, CallPolicy.afterList(gone, emptySet(), 9))
         // 拒否した部屋も、消えたと分かればかけ直しを待たせない
         assertEquals(CallEnd.GONE, CallPolicy.afterList(seen.ended(CallEnd.REJECTED, 6), emptySet(), 8).end)
+    }
+
+    @Test
+    fun `後から届いた記録の id は、まだ無い着信にだけ付く`() {
+        val attached = call.withDelivery("d1")
+        assertEquals("d1", attached.deliveryId)
+        assertEquals("d1", attached.withDelivery("d2").deliveryId)
+        assertEquals(attached, attached.withDelivery("d1"))
+        // 終わった後に届いても付き、結果は変わらない
+        val late = call.ended(CallEnd.REJECTED, 10).withDelivery("d1")
+        assertEquals("d1" to CallEnd.REJECTED, late.deliveryId to late.result)
+    }
+
+    @Test
+    fun `最初の結果は、後で部屋が消えても変わらない`() {
+        val rejected = call.copy(seen = true).ended(CallEnd.REJECTED, 10)
+        val gone = CallPolicy.afterList(rejected, emptySet(), 99)
+        // 鳴らさない時間は「切れた」に替わる
+        assertEquals(CallEnd.GONE to 99L, gone.end to gone.endedAt)
+        assertEquals(CallEnd.REJECTED to 10L, gone.result to gone.resultAt)
+        // 鳴っている間に消えたら「切れた」が最初の結果
+        val hungUp = CallPolicy.afterList(call.copy(seen = true), emptySet(), 5)
+        assertEquals(CallEnd.GONE to 5L, hungUp.result to hungUp.resultAt)
+    }
+
+    @Test
+    fun `サーバーへ知らせる結果の名前`() {
+        assertEquals("answered_elsewhere", CallEnd.ANSWERED_ELSEWHERE.event)
+        assertEquals(
+            setOf("answered", "answered_elsewhere", "rejected", "missed", "gone"),
+            CallEnd.entries.map { it.event }.toSet(),
+        )
     }
 
     @Test

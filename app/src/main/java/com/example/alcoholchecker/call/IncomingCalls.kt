@@ -3,10 +3,12 @@ package com.example.alcoholchecker.call
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.Lifecycle
 import com.example.alcoholchecker.alarm.SeatAlarm
 import com.example.alcoholchecker.alarm.SeatAlarmPermissions
+import com.example.alcoholchecker.alarm.SeatAlarmReceipts
 import com.example.alcoholchecker.service.canOpenFromBackground
 import com.example.alcoholchecker.ui.webview.WebViewActivity
 import org.json.JSONException
@@ -27,23 +29,55 @@ object IncomingCalls {
     private val main = Handler(Looper.getMainLooper())
 
     /** @param fromList 部屋の一覧 (WebSocket) に現れた。false なら FCM */
-    fun showTenko(ctx: Context, roomId: String, fromList: Boolean) =
-        show(ctx, roomId, "ドライバー点呼要求", isTest = false, fromList)
+    fun showTenko(ctx: Context, roomId: String, fromList: Boolean, deliveryId: String? = null) =
+        show(ctx, roomId, "ドライバー点呼要求", isTest = false, fromList, deliveryId)
 
-    fun showTest(ctx: Context) = show(ctx, TEST_ROOM_ID, "FCMテスト通知", isTest = true, fromList = false)
+    fun showTest(ctx: Context, deliveryId: String?) =
+        show(ctx, TEST_ROOM_ID, "FCMテスト通知", isTest = true, fromList = false, deliveryId)
 
-    private fun show(ctx: Context, roomId: String, callerName: String, isTest: Boolean, fromList: Boolean) {
+    private fun show(
+        ctx: Context, roomId: String, callerName: String, isTest: Boolean, fromList: Boolean, deliveryId: String?,
+    ) {
         val app = ctx.applicationContext
         synchronized(this) {
             // WebSocket と FCM の両方から届く
-            if (!isNew(app, roomId, fromList)) return
+            if (!isNew(app, roomId, fromList)) {
+                if (deliveryId != null) attachDelivery(app, roomId, deliveryId)
+                return
+            }
             val now = System.currentTimeMillis()
             load(app).values.filter { CallPolicy.isNew(it, now, fromList = false) }.forEach { remove(app, it.roomId) }
-            val call = IncomingCall(roomId, callerName, isTest, now + CallPolicy.RING_MS, seen = fromList)
+            val call = IncomingCall(
+                roomId, callerName, isTest, now + CallPolicy.RING_MS, seen = fromList, deliveryId = deliveryId,
+            )
             IncomingCallNotifications.scheduleTimeout(app, call)
             present(app, call)
         }
         SeatAlarmPermissions.remind(app)
+    }
+
+    /**
+     * WebSocket で先に鳴った着信に、後から届いた FCM の記録の id を付ける。もう終わっていれば結果をすぐ知らせる。
+     * これから新しく鳴らす部屋なら何もしない (id は [showTenko] に渡す)
+     */
+    fun attachDelivery(ctx: Context, roomId: String, deliveryId: String) {
+        val app = ctx.applicationContext
+        val call = synchronized(this) {
+            val known = load(app)[roomId] ?: return
+            if (CallPolicy.isNew(known, System.currentTimeMillis(), fromList = false)) return
+            val attached = known.withDelivery(deliveryId)
+            if (attached == known) return
+            save(app, attached)
+            attached
+        }
+        reportResult(app, call)
+    }
+
+    /** 終わっていて、記録の id が在れば、最初の終わり方を知らせる */
+    private fun reportResult(ctx: Context, call: IncomingCall) {
+        val result = call.result ?: return
+        val elapsedAt = SystemClock.elapsedRealtime() - (System.currentTimeMillis() - call.resultAt)
+        SeatAlarmReceipts.report(ctx, call.deliveryId, result.event, null, elapsedAt)
     }
 
     /** 鳴っている・終わったばかりの着信でないか */
@@ -68,10 +102,10 @@ object IncomingCalls {
         val app = ctx.applicationContext
         val now = System.currentTimeMillis()
         val hungUp = synchronized(this) {
-            load(app).values.filter { before ->
+            load(app).values.mapNotNull { before ->
                 val after = CallPolicy.afterList(before, rooms, now)
                 if (after != before) save(app, after)
-                before.end == null && after.end != null
+                after.takeIf { before.end == null && it.end != null }
             }
         }
         hungUp.forEach {
@@ -79,6 +113,7 @@ object IncomingCalls {
             IncomingCallNotifications.cancel(app, it.roomId)
             main.post { IncomingCallActivity.close(it.roomId) }
             IncomingCallNotifications.showMissed(app, it)
+            reportResult(app, it)
         }
     }
 
@@ -119,17 +154,19 @@ object IncomingCalls {
     fun end(ctx: Context, roomId: String, reason: CallEnd, closeScreen: Boolean = true) {
         val app = ctx.applicationContext
         val call = synchronized(this) {
-            val call = load(app)[roomId]?.takeIf { it.end == null }
+            val call = load(app)[roomId]?.takeIf { it.end == null }?.ended(reason, System.currentTimeMillis())
             when {
                 call == null -> Unit
                 call.isTest -> remove(app, roomId)
-                else -> save(app, call.ended(reason, System.currentTimeMillis()))
+                else -> save(app, call)
             }
             IncomingCallNotifications.cancel(app, roomId)
             call
         }
         if (closeScreen) main.post { IncomingCallActivity.close(roomId) }
-        if (call != null && reason == CallEnd.MISSED) IncomingCallNotifications.showMissed(app, call)
+        if (call == null) return
+        if (reason == CallEnd.MISSED) IncomingCallNotifications.showMissed(app, call)
+        reportResult(app, call)
     }
 
     /** 席の警報が始まった・止まった。警報の間は着信の音を止め、終わってもまだ着信中なら鳴らし直す */
@@ -158,6 +195,9 @@ object IncomingCalls {
                 screenRings = o.optBoolean("screen_rings"),
                 end = CallEnd.entries.find { it.name == o.optString("end") },
                 endedAt = o.optLong("ended_at"),
+                result = CallEnd.entries.find { it.name == o.optString("result") },
+                resultAt = o.optLong("result_at"),
+                deliveryId = if (o.has("delivery_id")) o.getString("delivery_id") else null,
             )
         } catch (e: JSONException) {
             Log.e(TAG, "call unreadable", e)
@@ -169,6 +209,7 @@ object IncomingCalls {
         val value = JSONObject().put("caller", call.callerName).put("test", call.isTest).put("until", call.until)
             .put("seen", call.seen).put("screen_rings", call.screenRings)
             .put("end", call.end?.name).put("ended_at", call.endedAt)
+            .put("result", call.result?.name).put("result_at", call.resultAt).put("delivery_id", call.deliveryId)
         prefs(ctx).edit().putString(call.roomId, value.toString()).apply()
     }
 

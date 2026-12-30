@@ -3,8 +3,10 @@ package com.example.alcoholchecker.fcm
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import com.example.alcoholchecker.alarm.SeatAlarm
+import com.example.alcoholchecker.alarm.SeatAlarmReceipts
 import com.example.alcoholchecker.call.CallEnd
 import com.example.alcoholchecker.call.IncomingCalls
 import com.example.alcoholchecker.call.RoomWatcher
@@ -40,6 +42,12 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
         }
     }
 
+    private fun priorityOf(message: RemoteMessage): String? = when (message.priority) {
+        RemoteMessage.PRIORITY_HIGH -> "high"
+        RemoteMessage.PRIORITY_NORMAL -> "normal"
+        else -> null
+    }
+
     override fun onMessageReceived(message: RemoteMessage) {
         val data = message.data
         Log.w(TAG, "FCM received: type=${data["type"]}")
@@ -53,13 +61,22 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
 
         // 席の警報。着信の再接続も 60 秒の鮮度判定も通さない (順序は at で決まる)
         if (data["type"] == "seat_alarm") {
-            val priority = when (message.priority) {
-                RemoteMessage.PRIORITY_HIGH -> "high"
-                RemoteMessage.PRIORITY_NORMAL -> "normal"
-                else -> null
-            }
-            SeatAlarm.onMessage(this, data, priority)
+            SeatAlarm.onMessage(this, data, priorityOf(message))
             return
+        }
+
+        val deliveryId = data["delivery_id"]?.takeIf { it.isNotEmpty() }
+        // 古い・もう鳴っているなどで鳴らさない着信も、「届いた」と、先に鳴った分の結果は知らせる
+        if (data["type"] == "test" || data["type"] == "incoming_call") {
+            SeatAlarmReceipts.report(
+                this, deliveryId, SeatAlarmReceipts.RECEIVED, priorityOf(message), SystemClock.elapsedRealtime(),
+            )
+            SeatAlarmReceipts.flush(this)
+        }
+        // 記録の id がどの部屋の分か。本物の呼び出しの最初の知らせにだけ付く
+        val deliveryRoomId = data["delivery_room_id"]
+        if (data["type"] == "incoming_call" && deliveryId != null && deliveryRoomId != null) {
+            IncomingCalls.attachDelivery(this, deliveryRoomId, deliveryId)
         }
 
         // FCM が届いた = WebSocket が切れている可能性 → 即座に再接続を試行
@@ -87,13 +104,13 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
 
         if (data["type"] == "test") {
             Log.w(TAG, "Showing test notification as incoming call")
-            IncomingCalls.showTest(this)
+            IncomingCalls.showTest(this, deliveryId)
             return
         }
 
         if (data["type"] == "test_dismiss") {
             Log.w(TAG, "FCM test_dismiss received — dismissing test call")
-            IncomingCalls.end(this, IncomingCalls.TEST_ROOM_ID, CallEnd.ANSWERED)
+            IncomingCalls.end(this, IncomingCalls.TEST_ROOM_ID, CallEnd.ANSWERED_ELSEWHERE)
             return
         }
 
@@ -136,7 +153,7 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
         val roomId = newRoomIds.firstOrNull { IncomingCalls.isNew(this, it, fromList = false) } ?: return
         Log.d(TAG, "Showing incoming call for room: $roomId (via FCM)")
 
-        IncomingCalls.showTenko(this, roomId, fromList = false)
+        IncomingCalls.showTenko(this, roomId, fromList = false, deliveryId.takeIf { roomId == deliveryRoomId })
     }
 
     private fun handleSettingsChanged() {
