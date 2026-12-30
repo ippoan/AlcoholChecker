@@ -1,15 +1,13 @@
 package com.example.alcoholchecker.call
 
-import android.app.admin.DevicePolicyManager
 import android.content.Context
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.util.Log
 import androidx.lifecycle.Lifecycle
 import com.example.alcoholchecker.alarm.SeatAlarm
 import com.example.alcoholchecker.alarm.SeatAlarmPermissions
+import com.example.alcoholchecker.service.canOpenFromBackground
 import com.example.alcoholchecker.ui.webview.WebViewActivity
 import org.json.JSONException
 import org.json.JSONObject
@@ -49,8 +47,21 @@ object IncomingCalls {
     }
 
     /** 鳴っている・終わったばかりの着信でないか */
-    fun isNew(ctx: Context, roomId: String, fromList: Boolean): Boolean =
-        CallPolicy.isNew(load(ctx)[roomId], System.currentTimeMillis(), fromList)
+    fun isNew(ctx: Context, roomId: String, fromList: Boolean): Boolean {
+        val known = load(ctx)[roomId]
+        val now = System.currentTimeMillis()
+        if (CallPolicy.isNew(known, now, fromList)) return true
+        val why = when {
+            known == null || known.isRinging(now) -> "already ringing"
+            known.end == null -> "expired ${(now - known.until) / 1000}s ago without an end"
+            else -> "${known.end} ${(now - known.endedAt) / 1000}s ago"
+        }
+        Log.i(TAG, "not shown: $why (fromList=$fromList)")
+        return false
+    }
+
+    fun isRinging(ctx: Context): Boolean =
+        System.currentTimeMillis().let { now -> load(ctx).values.any { it.isRinging(now) } }
 
     /** 今ある部屋の一覧が届いた。前に一覧で見た部屋が無ければ、相手が切った */
     fun onRooms(ctx: Context, rooms: Set<String>) {
@@ -100,11 +111,6 @@ object IncomingCalls {
 
     private fun isAppVisible(): Boolean = IncomingCallActivity.visible ||
         WebViewActivity.activeInstance?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true
-
-    /** 点呼のキオスク (Device Owner) などでは、裏からでも画面を直接開けている。その動きは変えない */
-    private fun canOpenFromBackground(ctx: Context): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || Settings.canDrawOverlays(ctx) ||
-            ctx.getSystemService(DevicePolicyManager::class.java)?.isDeviceOwnerApp(ctx.packageName) == true
 
     /**
      * 止める。[reason] が不在のときだけ、不在の通知を残す。

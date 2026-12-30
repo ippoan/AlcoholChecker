@@ -64,6 +64,8 @@ object CallPolicy {
      */
     fun isNew(known: IncomingCall?, now: Long, fromList: Boolean): Boolean = when {
         known == null -> true
+        // 「試す」は人が押したもの。いま鳴っていなければ必ず鳴らす
+        known.isTest -> !known.isRinging(now)
         known.end == null -> now >= known.until + CallEnd.MISSED.quietMs
         known.end == CallEnd.GONE && fromList -> true
         else -> now >= known.endedAt + known.end.quietMs

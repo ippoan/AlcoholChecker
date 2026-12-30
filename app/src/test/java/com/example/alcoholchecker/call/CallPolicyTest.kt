@@ -43,6 +43,22 @@ class CallPolicyTest {
     }
 
     @Test
+    fun `「試す」は、いま鳴っていなければ必ず鳴らす`() {
+        val test = IncomingCall("r", "", isTest = true, until = 60_000)
+        assertFalse(CallPolicy.isNew(test, 59_999, fromList = false))
+        // プロセスが落ちて、終わりが記録されなかった
+        assertTrue(CallPolicy.isNew(test, 60_000, fromList = false))
+        for (reason in CallEnd.entries) assertTrue(test.ended(reason, 10_000).isNewAfter(0))
+    }
+
+    @Test
+    fun `終わりが記録されなかった本物の着信は、不在と同じだけ待つ`() {
+        assertFalse(CallPolicy.isNew(call, 60_000, fromList = false))
+        assertFalse(CallPolicy.isNew(call, 119_999, fromList = false))
+        assertTrue(CallPolicy.isNew(call, 120_000, fromList = false))
+    }
+
+    @Test
     fun `一覧から消えた部屋がまた一覧に現れたら、かけ直しとしてすぐ鳴らす`() {
         assertTrue(call.ended(CallEnd.GONE, 10_000).isNewAfter(1, fromList = true))
         assertFalse(call.ended(CallEnd.REJECTED, 10_000).isNewAfter(1, fromList = true))

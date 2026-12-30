@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.os.IBinder
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import com.example.alcoholchecker.alarm.SeatAlarm
@@ -34,8 +35,8 @@ class WatchdogService : Service() {
         private const val TAG = "WatchdogService"
         private const val CHANNEL_ID = "watchdog"
         private const val NOTIFICATION_ID = 2002
-        private const val HEARTBEAT_TIMEOUT_MS = 60_000L
         private const val CHECK_INTERVAL_MS = 15_000L
+        private const val TAKE_OVER_INTERVAL_MS = 5 * 60_000L
         const val ACTION_START_ROOM_WATCHER = "com.example.alcoholchecker.START_ROOM_WATCHER"
 
         private val lastHeartbeat = AtomicLong(0L)
@@ -67,11 +68,13 @@ class WatchdogService : Service() {
                 while (true) {
                     delay(CHECK_INTERVAL_MS)
                     val elapsed = System.currentTimeMillis() - lastHeartbeat.get()
-                    // 席の警報が鳴っている間は落とさない
-                    if (elapsed > HEARTBEAT_TIMEOUT_MS && !SeatAlarm.isRinging(this@WatchdogService)) {
+                    val ringing = SeatAlarm.isRinging(this@WatchdogService) || IncomingCalls.isRinging(this@WatchdogService)
+                    val hasScreen = WebViewActivity.activeInstance != null
+                    if (WatchdogPolicy.shouldKill(elapsed, hasScreen, canOpenFromBackground(this@WatchdogService), ringing)) {
                         Log.e(TAG, "Heartbeat timeout (${elapsed}ms) - killing process")
                         exitProcess(1)
                     }
+                    if (WatchdogPolicy.isSilent(elapsed) && !hasScreen) takeOverRoomWatcher()
                 }
             }
         }
@@ -125,8 +128,25 @@ class WatchdogService : Service() {
         }
     }
 
+    private var takeOverAt: Long? = null
+
+    /**
+     * 画面が閉じられ、着信の待ち受けも一緒に止まっていたら引き継ぐ。落として起き直す端末では起き直しがしていたこと。
+     * 設定を取れないことがあるので、間を空けて試す (その間も FCM が来れば始まる)
+     */
+    private fun takeOverRoomWatcher() {
+        if (RoomWatcher.activeInstance != null) return
+        if (!getSharedPreferences("device_settings", MODE_PRIVATE).getBoolean("always_on", true)) return
+        val now = SystemClock.elapsedRealtime()
+        if (takeOverAt?.let { now - it < TAKE_OVER_INTERVAL_MS } == true) return
+        takeOverAt = now
+        Log.i(TAG, "No screen - taking over RoomWatcher")
+        startRoomWatcher()
+    }
+
     private fun startRoomWatcher() {
-        if (roomWatcher != null) return
+        // 動いているものが在れば、画面のものでも足さない。自分の古いものは、画面が開いたときに止められている
+        if (RoomWatcher.activeInstance != null) return
         val prefs = getSharedPreferences("device_settings", MODE_PRIVATE)
         val deviceId = prefs.getString("device_id", null)
         if (deviceId.isNullOrEmpty()) {
@@ -185,7 +205,7 @@ class WatchdogService : Service() {
     }
 
     private fun startRoomWatcherInternal() {
-        if (roomWatcher != null) return
+        if (RoomWatcher.activeInstance != null) return
         roomWatcher = RoomWatcher(this).apply {
             onNewRoom = { roomId ->
                 Log.d(TAG, "Incoming tenko call: $roomId")

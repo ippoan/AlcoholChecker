@@ -263,6 +263,7 @@ class WebViewActivity : AppCompatActivity() {
         const val EXTRA_ROOM_ID = "extra_room_id"
 
         /** FCM settings_changed から呼ばれる: 設定を再取得して RoomWatcher/WatchdogService を制御 */
+        @Volatile
         var activeInstance: WebViewActivity? = null
         fun refreshSettingsFromFcm() {
             activeInstance?.fetchDeviceSettingsAndAutoStart()
@@ -335,15 +336,26 @@ class WebViewActivity : AppCompatActivity() {
     private fun handOver() {
         fileLog("another WebViewActivity opened, handing over")
         releaseDevices()
-        // 古いページを残すと、二重起動とみなされる。端末登録の送信中なら、応答を保存し終えるまで待つ
+        destroyWebView()
+        // task ごと消すと、上に載っている着信や QR の画面も消える
+        finish()
+    }
+
+    private var webViewDestroyed = false
+
+    /**
+     * ページを終わらせる。放っておくと、画面が無くなった後もプロセスが在る限りページの処理と通信が続き、
+     * 次に開いたときに二重起動とみなされる。端末登録の送信中なら、応答を保存し終えるまで待つ
+     */
+    private fun destroyWebView() {
+        if (webViewDestroyed) return
+        webViewDestroyed = true
         val webView = binding.webView
         val wait = if (webView.url?.contains("/device-claim") == true) 30_000L else 0L
         android.os.Handler(mainLooper).postDelayed({
             (webView.parent as? android.view.ViewGroup)?.removeView(webView)
             webView.destroy()
         }, wait)
-        // task ごと消すと、上に載っている着信や QR の画面も消える
-        finish()
     }
 
     /** 着信の画面は履歴に出ない。古い画面の task に残ったままだと、鳴っているのに出られなくなる */
@@ -601,6 +613,7 @@ class WebViewActivity : AppCompatActivity() {
         if (activeInstance === this) activeInstance = null
         super.onDestroy()
         releaseDevices()
+        destroyWebView()
     }
 
     /** [releaseDevices] の後は、遅れて届いた応答や許可の結果で機器・着信の待ち受けを始めない */

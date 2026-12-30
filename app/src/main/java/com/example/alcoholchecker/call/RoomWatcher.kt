@@ -18,6 +18,7 @@ class RoomWatcher(private val context: Context) {
         private const val TAG = "RoomWatcher"
 
         /** Active instance for cross-component access (e.g. IncomingCallActivity) */
+        @Volatile
         var activeInstance: RoomWatcher? = null
             private set
 
@@ -75,6 +76,8 @@ class RoomWatcher(private val context: Context) {
         private set
 
     fun start() {
+        // 画面と WatchdogService の両方が持つと、片方が止まったときに動いている方が分からなくなる
+        activeInstance?.takeIf { it !== this }?.stop()
         isRunning = true
         activeInstance = this
         handler.post(connectAgain)
