@@ -8,6 +8,7 @@ import com.example.alcoholchecker.alarm.SeatAlarm
 import com.example.alcoholchecker.call.CallEnd
 import com.example.alcoholchecker.call.IncomingCalls
 import com.example.alcoholchecker.call.RoomWatcher
+import com.example.alcoholchecker.net.DeviceSettings
 import com.example.alcoholchecker.net.DeviceToken
 import com.example.alcoholchecker.net.EnvironmentStore
 import com.example.alcoholchecker.service.OtaUpdateService
@@ -178,11 +179,9 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
                         }
                     }
 
-                val json = org.json.JSONObject(response)
-                val alwaysOn = json.optBoolean("always_on", true)
-                val status = json.optString("status", "")
-
-                prefs.edit().putBoolean("always_on", alwaysOn).apply()
+                val settings = DeviceSettings.save(this@MyFirebaseMessagingService, response)
+                val alwaysOn = settings.alwaysOn
+                val status = settings.status
 
                 val shouldRun = status == "active" && alwaysOn
                 if (!shouldRun) {

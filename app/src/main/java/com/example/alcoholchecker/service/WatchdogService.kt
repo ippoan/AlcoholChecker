@@ -13,6 +13,7 @@ import com.example.alcoholchecker.alarm.SeatAlarm
 import com.example.alcoholchecker.call.CallEnd
 import com.example.alcoholchecker.call.IncomingCalls
 import com.example.alcoholchecker.call.RoomWatcher
+import com.example.alcoholchecker.net.DeviceSettings
 import com.example.alcoholchecker.net.DeviceToken
 import com.example.alcoholchecker.net.EnvironmentStore
 import com.example.alcoholchecker.ui.webview.WebViewActivity
@@ -157,21 +158,9 @@ class WatchdogService : Service() {
                         }
                     }
 
-                val json = org.json.JSONObject(response)
-                val callEnabled = json.optBoolean("call_enabled", false)
-                val status = json.optString("status", "")
-                val alwaysOn = json.optBoolean("always_on", true)
-
-                prefs.edit()
-                    .putBoolean("call_enabled", callEnabled)
-                    .putBoolean("always_on", alwaysOn)
-                    .apply()
-
-                // スケジュールを SharedPreferences に保存 (enabled を call_enabled に同期)
-                val callSchedule = json.optJSONObject("call_schedule") ?: org.json.JSONObject()
-                callSchedule.put("enabled", callEnabled)
-                getSharedPreferences("call_settings", MODE_PRIVATE)
-                    .edit().putString("schedule", callSchedule.toString()).apply()
+                val settings = DeviceSettings.save(this@WatchdogService, response)
+                val status = settings.status
+                val alwaysOn = settings.alwaysOn
 
                 if (status != "active" || !alwaysOn) {
                     Log.d(TAG, "status=$status always_on=$alwaysOn — stopping service")
@@ -181,7 +170,7 @@ class WatchdogService : Service() {
 
                 // 常時接続 (着信ON/OFFはサーバー側 shouldNotify() で制御、テスト着信は常に通る)
                 startRoomWatcherInternal()
-                Log.d(TAG, "Started RoomWatcher (call_enabled=$callEnabled, always_on=$alwaysOn, filtering is server-side)")
+                Log.d(TAG, "Started RoomWatcher (call_enabled=${settings.callEnabled}, always_on=$alwaysOn, filtering is server-side)")
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to fetch settings, fallback: ${e.message}")
                 val cachedAlwaysOn = prefs.getBoolean("always_on", true)

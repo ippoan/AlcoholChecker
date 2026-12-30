@@ -43,6 +43,7 @@ import com.example.alcoholchecker.bluetooth.BtPairState
 import com.example.alcoholchecker.bluetooth.BtPairing
 import com.example.alcoholchecker.databinding.ActivityWebviewBinding
 import com.example.alcoholchecker.net.AppEnvironment
+import com.example.alcoholchecker.net.DeviceSettings
 import com.example.alcoholchecker.net.DeviceToken
 import com.example.alcoholchecker.net.EnvironmentStore
 import com.example.alcoholchecker.net.SIGNALING_URL
@@ -1171,24 +1172,10 @@ class WebViewActivity : AppCompatActivity() {
                     return@launch
                 }
 
-                val json = org.json.JSONObject(response)
-                val callEnabled = json.optBoolean("call_enabled", false)
-                val status = json.optString("status", "")
-                val alwaysOn = json.optBoolean("always_on", true)
-
-                // キャッシュ保存 (オフラインフォールバック用)
-                prefs.edit()
-                    .putBoolean("call_enabled", callEnabled)
-                    .putBoolean("always_on", alwaysOn)
-                    .apply()
-
-                // スケジュールを SharedPreferences に保存 (enabled を call_enabled に同期)
-                val callSchedule = json.optJSONObject("call_schedule") ?: org.json.JSONObject()
-                callSchedule.put("enabled", callEnabled)
-                getSharedPreferences("call_settings", MODE_PRIVATE)
-                    .edit()
-                    .putString("schedule", callSchedule.toString())
-                    .apply()
+                // 保存しておくと、オフラインのときにも使える
+                val settings = DeviceSettings.save(this@WebViewActivity, response)
+                val status = settings.status
+                val alwaysOn = settings.alwaysOn
 
                 // RoomWatcher (アプリ内 WS) は起動中は always_on に関係なく常時接続する。
                 // always_on はバックグラウンド常駐 (WatchdogService) のみを制御する。
@@ -1197,7 +1184,7 @@ class WebViewActivity : AppCompatActivity() {
                 if (status == "active") {
                     // 常時接続 (着信ON/OFFはサーバー側 shouldNotify() で制御、テスト着信は常に通る)
                     runOnUiThread { startRoomWatcher() }
-                    Log.i(TAG, "Auto-started RoomWatcher (call_enabled=$callEnabled, always_on=$alwaysOn, filtering is server-side)")
+                    Log.i(TAG, "Auto-started RoomWatcher (call_enabled=${settings.callEnabled}, always_on=$alwaysOn, filtering is server-side)")
                     if (!alwaysOn) {
                         // WS は張ったまま、バックグラウンド常駐だけ止める
                         Log.i(TAG, "always_on=false — stopping WatchdogService (background) only")
