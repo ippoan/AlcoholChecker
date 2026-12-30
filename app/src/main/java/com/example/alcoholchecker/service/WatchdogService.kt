@@ -6,7 +6,9 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
@@ -47,6 +49,8 @@ class WatchdogService : Service() {
     }
 
     private val scope = CoroutineScope(Dispatchers.Default)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile
     private var watchJob: Job? = null
     private var roomWatcher: RoomWatcher? = null
 
@@ -74,7 +78,11 @@ class WatchdogService : Service() {
                         Log.e(TAG, "Heartbeat timeout (${elapsed}ms) - killing process")
                         exitProcess(1)
                     }
-                    if (WatchdogPolicy.isSilent(elapsed) && !hasScreen) takeOverRoomWatcher()
+                    if (hasScreen || RoomWatcher.activeInstance != null) {
+                        takeOverAt = null // 次に画面が閉じたら、待たずに引き継ぐ
+                    } else if (WatchdogPolicy.isSilent(elapsed)) {
+                        takeOverRoomWatcher()
+                    }
                 }
             }
         }
@@ -135,7 +143,6 @@ class WatchdogService : Service() {
      * 設定を取れないことがあるので、間を空けて試す (その間も FCM が来れば始まる)
      */
     private fun takeOverRoomWatcher() {
-        if (RoomWatcher.activeInstance != null) return
         if (!getSharedPreferences("device_settings", MODE_PRIVATE).getBoolean("always_on", true)) return
         val now = SystemClock.elapsedRealtime()
         if (takeOverAt?.let { now - it < TAKE_OVER_INTERVAL_MS } == true) return
@@ -204,8 +211,10 @@ class WatchdogService : Service() {
         }
     }
 
-    private fun startRoomWatcherInternal() {
-        if (RoomWatcher.activeInstance != null) return
+    /** 画面側の start() と競わないよう、確かめるのと始めるのをメインスレッドで続けて行う */
+    private fun startRoomWatcherInternal() = mainHandler.post {
+        // watchJob が無い = 待っている間にサービスが終わった
+        if (RoomWatcher.activeInstance != null || watchJob == null) return@post
         roomWatcher = RoomWatcher(this).apply {
             onNewRoom = { roomId ->
                 Log.d(TAG, "Incoming tenko call: $roomId")
