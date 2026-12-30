@@ -28,6 +28,8 @@ jobs:
     runs-on: ubuntu-latest
     # fork からの PR は keystore secret が無いので skip。同 repo の PR は dev build が走る。
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -167,7 +169,9 @@ jobs:
               ``,
               `または直リンク: ${apk}`,
               ``,
-              `> dev 端末 (\`is_dev_device=true\`) へはこの build を自動 OTA push 済み。`,
+              context.payload.pull_request.draft
+                ? `> 下書きの PR なので、dev 端末 (\`is_dev_device=true\`) へは知らせない。`
+                : `> dev 端末 (\`is_dev_device=true\`) へはこの後に自動で知らせる (届いたかは job「Notify dev devices」)。`,
               `> その他 (prod) 端末への配信は Release Wave / 管理画面トリガーで行う (master merge では自動配信しない)。`,
             ].join('\n');
             await github.rest.issues.createComment({
@@ -220,29 +224,50 @@ jobs:
           echo "::error::Failed to push gh-pages after 3 attempts"
           exit 1
 
-      # dev 端末 (is_dev_device=true) へは PR build を即 OTA push する。
-      # download_url は prerelease asset (gh-pages より伝播が速い)。
-      # backend (rust-alc-api) が download_url 未対応の間、旧アプリは
-      # releases/latest に fallback する (1 サイクルで自己回復、PR description 参照)。
-      #
-      # master merge では OTA を発火しない: その他 (prod) 端末への配信は
-      # Release Wave / 管理画面の trigger-update に分離 (dev/prod 配信分離)。
-      - name: Trigger OTA update for dev devices (PR build)
-        if: github.event_name == 'pull_request'
+  # 開発用の端末 (is_dev_device=true) へ PR build を知らせる (Refs ippoan/alc-app#1340)。
+  # 下書きの PR では知らせない (実機で確かめる前の版を配らないため)。master merge でも知らせない
+  # (本番の端末への配信は Release Wave / 管理画面の trigger-update)。
+  # 認証は GitHub Actions の OIDC の token で、秘密の値は使わない (受け口は ippoan/alc-app の
+  # cf-alc-recorder/src/app-published.ts。この repo の release.yml だけを通すので、ファイル名を変えたら両方直す)。
+  # ビルドと公開は済んでいるので、知らせの失敗では CI を落とさず、理由を警告に出す。
+  notify-dev:
+    name: Notify dev devices
+    needs: build
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - name: Notify dev devices (app published)
         env:
-          TAG: ${{ steps.version.outputs.version }}
+          TAG: ${{ needs.build.outputs.version }}
+          VERSION_CODE: ${{ github.run_number }}
+          REPO: ${{ github.repository }}
         run: |
-          DOWNLOAD_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/app-release.apk"
-          # alc-app の workers.dev サブドメインは停止済み (404 placeholder) — custom domain を使う
-          curl -s -X POST "https://alc.ippoan.org/api/devices/trigger-update-dev" \
-            -H "Content-Type: application/json" \
-            -H "X-Internal-Secret: ${{ secrets.FCM_INTERNAL_SECRET }}" \
-            -d "{\"version_code\":${{ github.run_number }},\"version_name\":\"${TAG}\",\"download_url\":\"${DOWNLOAD_URL}\"}" \
-            | tee /dev/stderr | jq .
-          echo "OTA trigger sent for dev devices (${TAG})"
+          set -o pipefail
+          fail() { echo "::warning title=開発用の端末へ知らせられませんでした::$1"; exit 0; }
+
+          TOKEN=$(curl -fsS --max-time 15 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=alc-recorder-app-published" | jq -er .value) \
+            || fail "GitHub の OIDC の token を取れません"
+          echo "::add-mask::$TOKEN"
+
+          BODY=$(jq -n --argjson code "$VERSION_CODE" --arg name "$TAG" \
+            --arg url "https://github.com/${REPO}/releases/download/${TAG}/app-release.apk" \
+            '{version_code: $code, version_name: $name, download_url: $url}')
+          STATUS=$(curl -sS --max-time 60 -o response.json -w '%{http_code}' \
+            -X POST "https://alc-recorder.ippoan.org/app-published" \
+            -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "$BODY") \
+            || fail "alc-recorder につながりません"
+          [ "$STATUS" = 200 ] || fail "alc-recorder の答え: $STATUS $(head -c 200 response.json | tr -d '\r\n')"
+
+          cat response.json
+          jq -e '.errors == 0 and (.sent + .already_updated) > 0' response.json >/dev/null \
+            || fail "届かなかった端末があるか、知らせる端末がありません: $(jq -c . response.json)"
 
   auto-merge:
-    # build (+ dev 配信) が green になってから PR を auto-merge queue に入れる。
+    # build が green になってから PR を auto-merge queue に入れる。
     # App token (CI_APP_ID/KEY, org secret) で merge するため、merge commit の
     # push: master event が release.yml の master run (stable 更新 + dev OTA) を
     # 発火させられる (github.token actor だと chain しない)。

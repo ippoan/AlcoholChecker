@@ -6,12 +6,17 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import com.example.alcoholchecker.alarm.SeatAlarm
-import com.example.alcoholchecker.call.IncomingCallActivity
+import com.example.alcoholchecker.call.CallEnd
+import com.example.alcoholchecker.call.IncomingCalls
 import com.example.alcoholchecker.call.RoomWatcher
+import com.example.alcoholchecker.net.DeviceSettings
 import com.example.alcoholchecker.net.DeviceToken
 import com.example.alcoholchecker.net.EnvironmentStore
 import com.example.alcoholchecker.ui.webview.WebViewActivity
@@ -32,9 +37,8 @@ class WatchdogService : Service() {
         private const val TAG = "WatchdogService"
         private const val CHANNEL_ID = "watchdog"
         private const val NOTIFICATION_ID = 2002
-        private const val HEARTBEAT_TIMEOUT_MS = 60_000L
         private const val CHECK_INTERVAL_MS = 15_000L
-        private const val SIGNALING_URL = "https://alc-signaling.m-tama-ramu.workers.dev"
+        private const val TAKE_OVER_INTERVAL_MS = 5 * 60_000L
         const val ACTION_START_ROOM_WATCHER = "com.example.alcoholchecker.START_ROOM_WATCHER"
 
         private val lastHeartbeat = AtomicLong(0L)
@@ -45,6 +49,8 @@ class WatchdogService : Service() {
     }
 
     private val scope = CoroutineScope(Dispatchers.Default)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile
     private var watchJob: Job? = null
     private var roomWatcher: RoomWatcher? = null
 
@@ -66,10 +72,16 @@ class WatchdogService : Service() {
                 while (true) {
                     delay(CHECK_INTERVAL_MS)
                     val elapsed = System.currentTimeMillis() - lastHeartbeat.get()
-                    // 席の警報が鳴っている間は落とさない
-                    if (elapsed > HEARTBEAT_TIMEOUT_MS && !SeatAlarm.isRinging(this@WatchdogService)) {
+                    val ringing = SeatAlarm.isRinging(this@WatchdogService) || IncomingCalls.isRinging(this@WatchdogService)
+                    val hasScreen = WebViewActivity.activeInstance != null
+                    if (WatchdogPolicy.shouldKill(elapsed, hasScreen, canOpenFromBackground(this@WatchdogService), ringing)) {
                         Log.e(TAG, "Heartbeat timeout (${elapsed}ms) - killing process")
                         exitProcess(1)
+                    }
+                    if (hasScreen || RoomWatcher.activeInstance != null) {
+                        takeOverAt = null // 次に画面が閉じたら、待たずに引き継ぐ
+                    } else if (WatchdogPolicy.isSilent(elapsed)) {
+                        takeOverRoomWatcher()
                     }
                 }
             }
@@ -124,8 +136,24 @@ class WatchdogService : Service() {
         }
     }
 
+    private var takeOverAt: Long? = null
+
+    /**
+     * 画面が閉じられ、着信の待ち受けも一緒に止まっていたら引き継ぐ。落として起き直す端末では起き直しがしていたこと。
+     * 設定を取れないことがあるので、間を空けて試す (その間も FCM が来れば始まる)
+     */
+    private fun takeOverRoomWatcher() {
+        if (!getSharedPreferences("device_settings", MODE_PRIVATE).getBoolean("always_on", true)) return
+        val now = SystemClock.elapsedRealtime()
+        if (takeOverAt?.let { now - it < TAKE_OVER_INTERVAL_MS } == true) return
+        takeOverAt = now
+        Log.i(TAG, "No screen - taking over RoomWatcher")
+        startRoomWatcher()
+    }
+
     private fun startRoomWatcher() {
-        if (roomWatcher != null) return
+        // 動いているものが在れば、画面のものでも足さない。自分の古いものは、画面が開いたときに止められている
+        if (RoomWatcher.activeInstance != null) return
         val prefs = getSharedPreferences("device_settings", MODE_PRIVATE)
         val deviceId = prefs.getString("device_id", null)
         if (deviceId.isNullOrEmpty()) {
@@ -157,21 +185,9 @@ class WatchdogService : Service() {
                         }
                     }
 
-                val json = org.json.JSONObject(response)
-                val callEnabled = json.optBoolean("call_enabled", false)
-                val status = json.optString("status", "")
-                val alwaysOn = json.optBoolean("always_on", true)
-
-                prefs.edit()
-                    .putBoolean("call_enabled", callEnabled)
-                    .putBoolean("always_on", alwaysOn)
-                    .apply()
-
-                // スケジュールを SharedPreferences に保存 (enabled を call_enabled に同期)
-                val callSchedule = json.optJSONObject("call_schedule") ?: org.json.JSONObject()
-                callSchedule.put("enabled", callEnabled)
-                getSharedPreferences("call_settings", MODE_PRIVATE)
-                    .edit().putString("schedule", callSchedule.toString()).apply()
+                val settings = DeviceSettings.save(this@WatchdogService, response)
+                val status = settings.status
+                val alwaysOn = settings.alwaysOn
 
                 if (status != "active" || !alwaysOn) {
                     Log.d(TAG, "status=$status always_on=$alwaysOn — stopping service")
@@ -181,7 +197,7 @@ class WatchdogService : Service() {
 
                 // 常時接続 (着信ON/OFFはサーバー側 shouldNotify() で制御、テスト着信は常に通る)
                 startRoomWatcherInternal()
-                Log.d(TAG, "Started RoomWatcher (call_enabled=$callEnabled, always_on=$alwaysOn, filtering is server-side)")
+                Log.d(TAG, "Started RoomWatcher (call_enabled=${settings.callEnabled}, always_on=$alwaysOn, filtering is server-side)")
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to fetch settings, fallback: ${e.message}")
                 val cachedAlwaysOn = prefs.getBoolean("always_on", true)
@@ -195,21 +211,18 @@ class WatchdogService : Service() {
         }
     }
 
-    private fun startRoomWatcherInternal() {
-        if (roomWatcher != null) return
-        roomWatcher = RoomWatcher(this, SIGNALING_URL).apply {
+    /** 画面側の start() と競わないよう、確かめるのと始めるのをメインスレッドで続けて行う */
+    private fun startRoomWatcherInternal() = mainHandler.post {
+        // watchJob が無い = 待っている間にサービスが終わった
+        if (RoomWatcher.activeInstance != null || watchJob == null) return@post
+        roomWatcher = RoomWatcher(this).apply {
             onNewRoom = { roomId ->
-                Log.d(TAG, "Incoming tenko call: $roomId → launching IncomingCallActivity")
-                val callIntent = Intent(this@WatchdogService, IncomingCallActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                    putExtra(IncomingCallActivity.EXTRA_CALLER_NAME, "ドライバー点呼要求")
-                    putExtra(IncomingCallActivity.EXTRA_ROOM_ID, roomId)
-                }
-                startActivity(callIntent)
+                Log.d(TAG, "Incoming tenko call: $roomId")
+                IncomingCalls.showTenko(this@WatchdogService, roomId, fromList = true)
             }
             onRoomAnswered = { roomId ->
                 Log.d(TAG, "Room answered: $roomId → dismissing incoming call if showing")
-                IncomingCallActivity.dismissForRoom(roomId)
+                IncomingCalls.end(this@WatchdogService, roomId, CallEnd.ANSWERED)
             }
             start()
         }

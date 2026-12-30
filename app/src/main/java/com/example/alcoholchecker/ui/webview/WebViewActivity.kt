@@ -43,14 +43,18 @@ import com.example.alcoholchecker.bluetooth.BtPairState
 import com.example.alcoholchecker.bluetooth.BtPairing
 import com.example.alcoholchecker.databinding.ActivityWebviewBinding
 import com.example.alcoholchecker.net.AppEnvironment
+import com.example.alcoholchecker.net.DeviceSettings
 import com.example.alcoholchecker.net.DeviceToken
 import com.example.alcoholchecker.net.EnvironmentStore
+import com.example.alcoholchecker.net.SIGNALING_URL
 import com.example.alcoholchecker.nfc.CardType
 import com.example.alcoholchecker.nfc.NfcBridgeServer
 import com.example.alcoholchecker.nfc.NfcReader
 import com.example.alcoholchecker.alarm.SeatAlarm
 import com.example.alcoholchecker.alarm.SeatAlarmPermissions
+import com.example.alcoholchecker.call.CallEnd
 import com.example.alcoholchecker.call.IncomingCallActivity
+import com.example.alcoholchecker.call.IncomingCalls
 import com.example.alcoholchecker.call.RoomWatcher
 import com.example.alcoholchecker.screencapture.ScreenCaptureBridgeServer
 import com.example.alcoholchecker.screencapture.ScreenCaptureService
@@ -108,7 +112,7 @@ class WebViewActivity : AppCompatActivity() {
     ) { permissions ->
         val allGranted = permissions.entries.all { it.value }
         if (allGranted) {
-            startBleScan()
+            startBle()
         } else {
             Log.w(TAG, "BLE permissions denied")
         }
@@ -250,17 +254,16 @@ class WebViewActivity : AppCompatActivity() {
     }
 
     // BASE_URL / API_URL は prod/staging で異なるため EnvironmentStore から動的解決する
-    // (Refs ippoan/rust-alc-api#480)。SIGNALING_URL は cf-alc-signaling が単一環境運用の
-    // ため環境非依存の定数のまま。
+    // (Refs ippoan/rust-alc-api#480)。SIGNALING_URL は環境で変わらない。
     private fun apiBase(): String = EnvironmentStore.apiBase(this)
 
     companion object {
         private const val TAG = "WebViewActivity"
-        private const val SIGNALING_URL = "https://alc-signaling.m-tama-ramu.workers.dev"
         const val ACTION_NAVIGATE_TENKO = "com.example.alcoholchecker.NAVIGATE_TENKO"
         const val EXTRA_ROOM_ID = "extra_room_id"
 
         /** FCM settings_changed から呼ばれる: 設定を再取得して RoomWatcher/WatchdogService を制御 */
+        @Volatile
         var activeInstance: WebViewActivity? = null
         fun refreshSettingsFromFcm() {
             activeInstance?.fetchDeviceSettingsAndAutoStart()
@@ -314,8 +317,10 @@ class WebViewActivity : AppCompatActivity() {
                 applyEnvironmentFromDeepLink(deepLinkUrl)
                 requestPhonePermissionIfNeeded()
                 binding.webView.loadUrl(deepLinkUrl)
-            } else if (previous != null && intent?.action == ACTION_NAVIGATE_TENKO) {
-                // 着信の下にあった画面が handOver で終わっていると、onNewIntent でなくここへ来る
+            } else if (savedInstanceState == null && intent?.action == ACTION_NAVIGATE_TENKO &&
+                intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
+            ) {
+                // アプリが落ちているときに着信に出た。履歴から戻ったときは、終わった点呼へ入り直さない
                 navigateToRemoteTenko(intent.getStringExtra(EXTRA_ROOM_ID))
             } else {
                 binding.webView.loadUrl("${apiBase()}/")
@@ -331,15 +336,26 @@ class WebViewActivity : AppCompatActivity() {
     private fun handOver() {
         fileLog("another WebViewActivity opened, handing over")
         releaseDevices()
-        // 古いページを残すと、二重起動とみなされる。端末登録の送信中なら、応答を保存し終えるまで待つ
+        destroyWebView()
+        // task ごと消すと、上に載っている着信や QR の画面も消える
+        finish()
+    }
+
+    private var webViewDestroyed = false
+
+    /**
+     * ページを終わらせる。放っておくと、画面が無くなった後もプロセスが在る限りページの処理と通信が続き、
+     * 次に開いたときに二重起動とみなされる。端末登録の送信中なら、応答を保存し終えるまで待つ
+     */
+    private fun destroyWebView() {
+        if (webViewDestroyed) return
+        webViewDestroyed = true
         val webView = binding.webView
         val wait = if (webView.url?.contains("/device-claim") == true) 30_000L else 0L
         android.os.Handler(mainLooper).postDelayed({
             (webView.parent as? android.view.ViewGroup)?.removeView(webView)
             webView.destroy()
         }, wait)
-        // task ごと消すと、上に載っている着信や QR の画面も消える
-        finish()
     }
 
     /** 着信の画面は履歴に出ない。古い画面の task に残ったままだと、鳴っているのに出られなくなる */
@@ -597,6 +613,7 @@ class WebViewActivity : AppCompatActivity() {
         if (activeInstance === this) activeInstance = null
         super.onDestroy()
         releaseDevices()
+        destroyWebView()
     }
 
     /** [releaseDevices] の後は、遅れて届いた応答や許可の結果で機器・着信の待ち受けを始めない */
@@ -607,7 +624,7 @@ class WebViewActivity : AppCompatActivity() {
         if (released) return
         released = true
         btPairing.cancel()
-        bleDeviceManager?.destroy()
+        bleDeviceManager?.release()
         bleDeviceManager = null
         usbSerialManager?.destroy()
         usbSerialManager = null
@@ -775,8 +792,8 @@ class WebViewActivity : AppCompatActivity() {
             onCommand = { command ->
                 runOnUiThread {
                     when (command) {
-                        "scan" -> startBleScan()
-                        "reset" -> bleDeviceManager?.resetAndRescan()
+                        "scan" -> onBlePressed(reset = false)
+                        "reset" -> onBlePressed(reset = true)
                         "stop" -> bleDeviceManager?.stopScan()
                     }
                 }
@@ -785,17 +802,38 @@ class WebViewActivity : AppCompatActivity() {
         }
 
         // Setup BLE device manager
-        bleDeviceManager = BleDeviceManager(this).apply {
+        bleDeviceManager = BleDeviceManager(this, always = isDeviceOwner).apply {
             onDataReceived = { json ->
                 bleBridgeServer?.broadcastData(json)
             }
         }
 
-        // Request permissions and start scanning
-        requestBlePermissions()
+        // キオスクだけが、開いたらすぐ探す。ほかの端末は、画面で機器の接続を押すまで許可も求めない
+        if (isDeviceOwner) startBleWithPermission()
     }
 
-    private fun requestBlePermissions() {
+    private val isDeviceOwner: Boolean by lazy {
+        getSystemService(android.app.admin.DevicePolicyManager::class.java)?.isDeviceOwnerApp(packageName) == true
+    }
+
+    /** 許可の画面から戻った後に、つなぎ直す ("reset") か */
+    private var bleReset = false
+
+    /** 画面で機器の接続を押した ("scan"・"reset") */
+    private fun onBlePressed(reset: Boolean) {
+        // 裏にいる間は機器をつかまない
+        if (!isDeviceOwner && !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return
+        bleReset = reset
+        startBleWithPermission()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // 近くのキオスクが体温計・血圧計を使えるように放す。戻っても、押すまでつながない
+        if (!isDeviceOwner) bleDeviceManager?.release()
+    }
+
+    private fun startBleWithPermission() {
         val permissions = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             arrayOf(
                 Manifest.permission.BLUETOOTH_SCAN,
@@ -812,14 +850,17 @@ class WebViewActivity : AppCompatActivity() {
         }
 
         if (allGranted) {
-            startBleScan()
+            startBle()
         } else {
             blePermissionLauncher.launch(permissions)
         }
     }
 
-    private fun startBleScan() {
-        bleDeviceManager?.startScan()
+    private fun startBle() {
+        val ble = bleDeviceManager ?: return
+        ble.enable()
+        if (bleReset) ble.resetAndRescan() else ble.startScan()
+        bleReset = false
     }
 
     private fun setupSerial() {
@@ -1144,24 +1185,10 @@ class WebViewActivity : AppCompatActivity() {
                     return@launch
                 }
 
-                val json = org.json.JSONObject(response)
-                val callEnabled = json.optBoolean("call_enabled", false)
-                val status = json.optString("status", "")
-                val alwaysOn = json.optBoolean("always_on", true)
-
-                // キャッシュ保存 (オフラインフォールバック用)
-                prefs.edit()
-                    .putBoolean("call_enabled", callEnabled)
-                    .putBoolean("always_on", alwaysOn)
-                    .apply()
-
-                // スケジュールを SharedPreferences に保存 (enabled を call_enabled に同期)
-                val callSchedule = json.optJSONObject("call_schedule") ?: org.json.JSONObject()
-                callSchedule.put("enabled", callEnabled)
-                getSharedPreferences("call_settings", MODE_PRIVATE)
-                    .edit()
-                    .putString("schedule", callSchedule.toString())
-                    .apply()
+                // 保存しておくと、オフラインのときにも使える
+                val settings = DeviceSettings.save(this@WebViewActivity, response)
+                val status = settings.status
+                val alwaysOn = settings.alwaysOn
 
                 // RoomWatcher (アプリ内 WS) は起動中は always_on に関係なく常時接続する。
                 // always_on はバックグラウンド常駐 (WatchdogService) のみを制御する。
@@ -1170,7 +1197,7 @@ class WebViewActivity : AppCompatActivity() {
                 if (status == "active") {
                     // 常時接続 (着信ON/OFFはサーバー側 shouldNotify() で制御、テスト着信は常に通る)
                     runOnUiThread { startRoomWatcher() }
-                    Log.i(TAG, "Auto-started RoomWatcher (call_enabled=$callEnabled, always_on=$alwaysOn, filtering is server-side)")
+                    Log.i(TAG, "Auto-started RoomWatcher (call_enabled=${settings.callEnabled}, always_on=$alwaysOn, filtering is server-side)")
                     if (!alwaysOn) {
                         // WS は張ったまま、バックグラウンド常駐だけ止める
                         Log.i(TAG, "always_on=false — stopping WatchdogService (background) only")
@@ -1284,20 +1311,20 @@ class WebViewActivity : AppCompatActivity() {
     }
 
     private fun startRoomWatcher() {
-        if (roomWatcher != null || released) return
-        roomWatcher = RoomWatcher(this, SIGNALING_URL).apply {
+        if (released) return
+        roomWatcher?.let {
+            // 端末の鍵が入った直後など。長い待ちに入っていれば、すぐ繋ぎ直す
+            it.reconnectNow()
+            return
+        }
+        roomWatcher = RoomWatcher(this).apply {
             onNewRoom = { roomId ->
-                Log.i(TAG, "New tenko room: $roomId → showing incoming call screen")
-                val intent = Intent(this@WebViewActivity, IncomingCallActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                    putExtra(IncomingCallActivity.EXTRA_CALLER_NAME, "ドライバー点呼要求")
-                    putExtra(IncomingCallActivity.EXTRA_ROOM_ID, roomId)
-                }
-                startActivity(intent)
+                Log.i(TAG, "New tenko room: $roomId")
+                IncomingCalls.showTenko(this@WebViewActivity, roomId, fromList = true)
             }
             onRoomAnswered = { roomId ->
                 Log.i(TAG, "Room answered: $roomId → dismissing incoming call if showing")
-                IncomingCallActivity.dismissForRoom(roomId)
+                IncomingCalls.end(this@WebViewActivity, roomId, CallEnd.ANSWERED)
             }
             onConnectionStateChanged = { connected ->
                 runOnUiThread {

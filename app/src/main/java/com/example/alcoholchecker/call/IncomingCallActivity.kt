@@ -3,6 +3,7 @@ package com.example.alcoholchecker.call
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
@@ -10,10 +11,10 @@ import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
-import android.os.VibratorManager
 import android.view.WindowManager
 import android.util.Log
 import androidx.appcompat.app.AppCompatActivity
+import com.example.alcoholchecker.alarm.SeatAlarm
 import com.example.alcoholchecker.databinding.ActivityIncomingCallBinding
 import com.example.alcoholchecker.net.EnvironmentStore
 import com.example.alcoholchecker.ui.webview.WebViewActivity
@@ -25,24 +26,41 @@ class IncomingCallActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "IncomingCallActivity"
-        const val EXTRA_CALLER_NAME = "extra_caller_name"
-        const val EXTRA_ROOM_ID = "extra_room_id"
-        const val EXTRA_IS_TEST = "extra_is_test"
+        private const val EXTRA_ROOM_ID = "extra_room_id"
 
-        private val activeInstances = mutableMapOf<String, IncomingCallActivity>()
+        /** 通知の「出る」から開いた */
+        const val EXTRA_ANSWER = "extra_answer"
 
-        fun dismissForRoom(roomId: String) {
-            val activity = activeInstances[roomId]
-            if (activity != null) {
-                Log.d(TAG, "Dismissing incoming call for room: $roomId")
-                activity.runOnUiThread {
-                    activity.stopRingtoneAndVibration()
-                    activity.finish()
-                }
+        val VIBRATION = longArrayOf(0, 1000, 1000)
+
+        private var current: IncomingCallActivity? = null
+
+        @Volatile
+        internal var visible = false
+            private set
+
+        internal fun intent(ctx: Context, roomId: String): Intent =
+            Intent(ctx, IncomingCallActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(EXTRA_ROOM_ID, roomId)
+
+        // 下の 3 つはメインスレッドから呼ぶ
+
+        internal fun isOpen(roomId: String): Boolean = current?.call?.roomId == roomId
+
+        internal fun close(roomId: String) {
+            current?.takeIf { it.call?.roomId == roomId }?.let {
+                it.stopRingtoneAndVibration()
+                it.finish()
             }
+        }
+
+        internal fun silence() {
+            current?.stopRingtoneAndVibration()
         }
     }
 
+    private var call: IncomingCall? = null
     private lateinit var binding: ActivityIncomingCallBinding
     private var ringtone: Ringtone? = null
     private var vibrator: Vibrator? = null
@@ -55,13 +73,8 @@ class IncomingCallActivity : AppCompatActivity() {
         binding = ActivityIncomingCallBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        val roomId = intent.getStringExtra(EXTRA_ROOM_ID) ?: ""
-        if (roomId.isNotEmpty()) {
-            activeInstances[roomId] = this
-        }
+        current = this
 
-        val callerName = intent.getStringExtra(EXTRA_CALLER_NAME) ?: "ドライバー"
-        binding.textCallerName.text = callerName
         binding.textCallLabel.text = "遠隔点呼"
 
         binding.buttonAnswer.setOnClickListener {
@@ -72,7 +85,63 @@ class IncomingCallActivity : AppCompatActivity() {
             rejectCall()
         }
 
-        startRingtoneAndVibration()
+        // 回転で作り直されたときは、もう一度「出る」にしない
+        handleIntent(answer = savedInstanceState == null && intent.getBooleanExtra(EXTRA_ANSWER, false))
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(answer = intent.getBooleanExtra(EXTRA_ANSWER, false))
+    }
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
+    }
+
+    override fun onStop() {
+        visible = false
+        super.onStop()
+    }
+
+    private fun handleIntent(answer: Boolean) {
+        val call = intent.getStringExtra(EXTRA_ROOM_ID)?.let { IncomingCalls.find(this, it) }
+        if (call == null || call.roomId != this.call?.roomId) stopRingtoneAndVibration()
+        this.call = call
+        if (call == null) {
+            // 開くまでの間に止まった
+            finish()
+            return
+        }
+        binding.textCallerName.text = call.callerName
+        when {
+            answer -> answerWhenUnlocked(call)
+            // どちらが鳴らすかは intent でなく着信の記録で決める。通知を押しても・回転しても変わらない
+            !call.screenRings -> stopRingtoneAndVibration()
+            vibrator == null && ringtone == null -> startRingtoneAndVibration()
+        }
+    }
+
+    /** 通知の「出る」。点呼の画面はロックの下に隠れるので、ロックが外れてから出る */
+    private fun answerWhenUnlocked(call: IncomingCall) {
+        val keyguard = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
+        if (!keyguard.isKeyguardLocked) {
+            answerCall()
+            return
+        }
+        // 解除に手間取っても不在にしない
+        stopRingtoneAndVibration()
+        IncomingCalls.end(this, call.roomId, CallEnd.ANSWERED, closeScreen = false)
+        keyguard.requestDismissKeyguard(
+            this,
+            object : KeyguardManager.KeyguardDismissCallback() {
+                override fun onDismissSucceeded() = answerCall()
+
+                // 解除を頼めなかった。先に進めておけば、自分で解除したときに点呼の画面が出ている
+                override fun onDismissError() = answerCall()
+            },
+        )
     }
 
     private fun showOnLockScreen() {
@@ -93,30 +162,29 @@ class IncomingCallActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
+    /** 携帯の着信の扱いに従う。マナーモードは振動だけ、サイレントは何も出さない */
     private fun startRingtoneAndVibration() {
-        try {
-            val ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            ringtone = RingtoneManager.getRingtone(this, ringtoneUri)?.apply {
-                val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
-                if (audioManager.ringerMode != AudioManager.RINGER_MODE_SILENT) {
-                    isLooping = true
+        stopRingtoneAndVibration()
+        val ringerMode = (getSystemService(AUDIO_SERVICE) as AudioManager).ringerMode
+        if (ringerMode == AudioManager.RINGER_MODE_NORMAL) {
+            try {
+                val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                ringtone = RingtoneManager.getRingtone(this, uri)?.apply {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isLooping = true
                     play()
                 }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to play ringtone", e)
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to play ringtone", e)
         }
+        if (ringerMode == AudioManager.RINGER_MODE_SILENT) return
 
         try {
-            vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val vm = getSystemService(VIBRATOR_MANAGER_SERVICE) as VibratorManager
-                vm.defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                getSystemService(VIBRATOR_SERVICE) as Vibrator
+            val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build()
+            vibrator = getSystemService(Vibrator::class.java)?.also {
+                @Suppress("DEPRECATION") // 代わりの VibrationAttributes 版は API 33 から
+                it.vibrate(VibrationEffect.createWaveform(VIBRATION, 0), attributes)
             }
-            val pattern = longArrayOf(0, 1000, 1000)
-            vibrator?.vibrate(VibrationEffect.createWaveform(pattern, 0))
         } catch (e: Exception) {
             Log.e(TAG, "Failed to vibrate", e)
         }
@@ -130,30 +198,29 @@ class IncomingCallActivity : AppCompatActivity() {
     }
 
     private fun answerCall() {
+        val call = call ?: return
         Log.d(TAG, "Call answered")
-        stopRingtoneAndVibration()
+        IncomingCalls.end(this, call.roomId, CallEnd.ANSWERED)
 
-        if (intent.getBooleanExtra(EXTRA_IS_TEST, false)) {
+        if (call.isTest) {
             Log.d(TAG, "Test call answered — dismissing other devices via FCM")
             sendFcmDismissTest()
-            finish()
             return
         }
 
-        val roomId = intent.getStringExtra(EXTRA_ROOM_ID)
+        val roomId = call.roomId
         // Notify server so other devices dismiss their incoming call
-        if (!roomId.isNullOrEmpty()) {
-            RoomWatcher.activeInstance?.notifyCallAnswered(roomId)
-        }
+        RoomWatcher.notifyCallAnswered(roomId)
         Log.d(TAG, "Navigating to tenko room: $roomId")
 
         val navIntent = Intent(this, WebViewActivity::class.java).apply {
             action = WebViewActivity.ACTION_NAVIGATE_TENKO
             putExtra(WebViewActivity.EXTRA_ROOM_ID, roomId)
-            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
+            )
         }
         startActivity(navIntent)
-        finish()
     }
 
     private fun sendFcmDismissTest() {
@@ -185,15 +252,11 @@ class IncomingCallActivity : AppCompatActivity() {
 
     private fun rejectCall() {
         Log.d(TAG, "Call rejected")
-        stopRingtoneAndVibration()
-        finish()
+        call?.let { IncomingCalls.end(this, it.roomId, CallEnd.REJECTED) }
     }
 
     override fun onDestroy() {
-        val roomId = intent.getStringExtra(EXTRA_ROOM_ID) ?: ""
-        if (roomId.isNotEmpty()) {
-            activeInstances.remove(roomId)
-        }
+        if (current === this) current = null
         super.onDestroy()
         stopRingtoneAndVibration()
     }

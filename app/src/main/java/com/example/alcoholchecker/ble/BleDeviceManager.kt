@@ -19,8 +19,12 @@ import org.json.JSONObject
 import java.util.UUID
 import kotlin.math.pow
 
+/**
+ * @param always 点呼のキオスク (Device Owner)。いつでも探してつなぐ。false の端末では [enable] から [release] の間だけ。
+ *   近くのキオスクの体温計・血圧計を横取りしないため
+ */
 @SuppressLint("MissingPermission")
-class BleDeviceManager(private val context: Context) {
+class BleDeviceManager(private val context: Context, always: Boolean) {
 
     companion object {
         private const val TAG = "BleDeviceManager"
@@ -52,6 +56,10 @@ class BleDeviceManager(private val context: Context) {
     private var thermometerGatt: BluetoothGatt? = null
     private var bloodPressureGatt: BluetoothGatt? = null
     private var isScanning = false
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    @Volatile
+    private var enabled = always
     private var scanRetryCount = 0
     private val MAX_SCAN_RETRIES = 2
 
@@ -60,6 +68,7 @@ class BleDeviceManager(private val context: Context) {
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
+            if (!enabled) return
             val device = result.device
             val name = device.name ?: result.scanRecord?.deviceName ?: ""
             val address = device.address
@@ -98,7 +107,7 @@ class BleDeviceManager(private val context: Context) {
                 scanRetryCount++
                 // Force re-acquire scanner after delay
                 scanner = null
-                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                mainHandler.postDelayed({
                     Log.d(TAG, "Retrying BLE scan (attempt $scanRetryCount)")
                     startScan()
                 }, 2000L)
@@ -123,8 +132,27 @@ class BleDeviceManager(private val context: Context) {
         onDisconnect = { bloodPressureGatt = null }
     ) { data -> parseBloodPressure(data) }
 
+    /** 利用者が機器の接続を押した */
+    fun enable() {
+        enabled = true
+    }
+
+    /** 探すのをやめ、つないだ機器を放す。次に [enable] するまで、自分からはつながない */
+    fun release() {
+        enabled = false
+        stopScan()
+        listOf("thermometer" to thermometerGatt, "blood_pressure" to bloodPressureGatt).forEach { (type, gatt) ->
+            if (gatt == null) return@forEach
+            gatt.disconnect()
+            gatt.close()
+            emitJson("disconnected", "device" to type)
+        }
+        thermometerGatt = null
+        bloodPressureGatt = null
+    }
+
     fun startScan() {
-        if (isScanning) return
+        if (!enabled || isScanning) return
         val adapter = bluetoothAdapter ?: run {
             emitJson("error", "message" to "Bluetooth not available")
             return
@@ -197,14 +225,6 @@ class BleDeviceManager(private val context: Context) {
         startScan()
     }
 
-    fun destroy() {
-        stopScan()
-        thermometerGatt?.close()
-        thermometerGatt = null
-        bloodPressureGatt?.close()
-        bloodPressureGatt = null
-    }
-
     private fun createGattCallback(
         deviceType: String,
         serviceUuid: UUID,
@@ -225,8 +245,8 @@ class BleDeviceManager(private val context: Context) {
                         emitJson("disconnected", "device" to deviceType)
                         gatt.close()
                         onDisconnect()
-                        // Auto-rescan after disconnect
-                        startScan()
+                        // Auto-rescan after disconnect ([release] と競わないよう、同じメインスレッドで)
+                        mainHandler.post { startScan() }
                     }
                 }
             }

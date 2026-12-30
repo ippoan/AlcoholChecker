@@ -1,0 +1,176 @@
+package com.example.alcoholchecker.call
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import androidx.lifecycle.Lifecycle
+import com.example.alcoholchecker.alarm.SeatAlarm
+import com.example.alcoholchecker.alarm.SeatAlarmPermissions
+import com.example.alcoholchecker.service.canOpenFromBackground
+import com.example.alcoholchecker.ui.webview.WebViewActivity
+import org.json.JSONException
+import org.json.JSONObject
+
+/**
+ * 点呼の着信の入口。表示・停止・不在をここにまとめる。
+ *
+ * 着信は SharedPreferences に持つ。画面が出ていなくても、プロセスが入れ替わっても、
+ * 通知と音を止められるようにするため。
+ */
+object IncomingCalls {
+    const val TEST_ROOM_ID = "fcm-test"
+
+    private const val TAG = "IncomingCalls"
+    private const val OPEN_CHECK_MS = 2_000L
+
+    private val main = Handler(Looper.getMainLooper())
+
+    /** @param fromList 部屋の一覧 (WebSocket) に現れた。false なら FCM */
+    fun showTenko(ctx: Context, roomId: String, fromList: Boolean) =
+        show(ctx, roomId, "ドライバー点呼要求", isTest = false, fromList)
+
+    fun showTest(ctx: Context) = show(ctx, TEST_ROOM_ID, "FCMテスト通知", isTest = true, fromList = false)
+
+    private fun show(ctx: Context, roomId: String, callerName: String, isTest: Boolean, fromList: Boolean) {
+        val app = ctx.applicationContext
+        synchronized(this) {
+            // WebSocket と FCM の両方から届く
+            if (!isNew(app, roomId, fromList)) return
+            val now = System.currentTimeMillis()
+            load(app).values.filter { CallPolicy.isNew(it, now, fromList = false) }.forEach { remove(app, it.roomId) }
+            val call = IncomingCall(roomId, callerName, isTest, now + CallPolicy.RING_MS, seen = fromList)
+            IncomingCallNotifications.scheduleTimeout(app, call)
+            present(app, call)
+        }
+        SeatAlarmPermissions.remind(app)
+    }
+
+    /** 鳴っている・終わったばかりの着信でないか */
+    fun isNew(ctx: Context, roomId: String, fromList: Boolean): Boolean {
+        val known = load(ctx)[roomId]
+        val now = System.currentTimeMillis()
+        if (CallPolicy.isNew(known, now, fromList)) return true
+        val why = when {
+            known == null || known.isRinging(now) -> "already ringing"
+            known.end == null -> "expired ${(now - known.until) / 1000}s ago without an end"
+            else -> "${known.end} ${(now - known.endedAt) / 1000}s ago"
+        }
+        Log.i(TAG, "not shown: $why (fromList=$fromList)")
+        return false
+    }
+
+    fun isRinging(ctx: Context): Boolean =
+        System.currentTimeMillis().let { now -> load(ctx).values.any { it.isRinging(now) } }
+
+    /** 今ある部屋の一覧が届いた。前に一覧で見た部屋が無ければ、相手が切った */
+    fun onRooms(ctx: Context, rooms: Set<String>) {
+        val app = ctx.applicationContext
+        val now = System.currentTimeMillis()
+        val hungUp = synchronized(this) {
+            load(app).values.filter { before ->
+                val after = CallPolicy.afterList(before, rooms, now)
+                if (after != before) save(app, after)
+                before.end == null && after.end != null
+            }
+        }
+        hungUp.forEach {
+            Log.i(TAG, "caller hung up")
+            IncomingCallNotifications.cancel(app, it.roomId)
+            main.post { IncomingCallActivity.close(it.roomId) }
+            IncomingCallNotifications.showMissed(app, it)
+        }
+    }
+
+    private fun present(ctx: Context, call: IncomingCall) {
+        val visible = isAppVisible()
+        val how = CallPolicy.presentation(SeatAlarm.isRinging(ctx), visible || canOpenFromBackground(ctx))
+        Log.i(TAG, "show as $how")
+        save(ctx, call.copy(screenRings = how == CallPresentation.DIRECT))
+        IncomingCallNotifications.show(ctx, call, how)
+        if (how != CallPresentation.DIRECT) return
+        try {
+            ctx.startActivity(IncomingCallActivity.intent(ctx, call.roomId))
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "call screen not opened", e)
+        }
+        if (visible) return
+        // 裏からの起動は、断られても例外にならない。画面が出ていなければ全画面の通知に切り替える
+        main.postDelayed({
+            synchronized(this) {
+                val current = find(ctx, call.roomId)
+                if (current?.screenRings == true && !IncomingCallActivity.isOpen(call.roomId)) {
+                    Log.w(TAG, "call screen blocked, using full screen notification")
+                    // この後で画面が遅れて開いても、画面は鳴らさない
+                    save(ctx, current.copy(screenRings = false))
+                    IncomingCallNotifications.show(ctx, current, CallPresentation.FULL_SCREEN)
+                }
+            }
+        }, OPEN_CHECK_MS)
+    }
+
+    private fun isAppVisible(): Boolean = IncomingCallActivity.visible ||
+        WebViewActivity.activeInstance?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true
+
+    /**
+     * 止める。[reason] が不在のときだけ、不在の通知を残す。
+     * @param closeScreen false なら着信の画面は残す (ロックの解除を待っている間)
+     */
+    fun end(ctx: Context, roomId: String, reason: CallEnd, closeScreen: Boolean = true) {
+        val app = ctx.applicationContext
+        val call = synchronized(this) {
+            val call = load(app)[roomId]?.takeIf { it.end == null }
+            when {
+                call == null -> Unit
+                call.isTest -> remove(app, roomId)
+                else -> save(app, call.ended(reason, System.currentTimeMillis()))
+            }
+            IncomingCallNotifications.cancel(app, roomId)
+            call
+        }
+        if (closeScreen) main.post { IncomingCallActivity.close(roomId) }
+        if (call != null && reason == CallEnd.MISSED) IncomingCallNotifications.showMissed(app, call)
+    }
+
+    /** 席の警報が始まった・止まった。警報の間は着信の音を止め、終わってもまだ着信中なら鳴らし直す */
+    fun onSeatAlarmChanged(ctx: Context) {
+        val app = ctx.applicationContext
+        synchronized(this) {
+            val calls = load(app).values.filter { it.isRinging(System.currentTimeMillis()) }
+            if (calls.isEmpty()) return
+            if (SeatAlarm.isRinging(app)) main.post { IncomingCallActivity.silence() }
+            calls.forEach { present(app, it) }
+        }
+    }
+
+    /** 鳴っている着信。無い・鳴り終わったなら null */
+    internal fun find(ctx: Context, roomId: String): IncomingCall? =
+        load(ctx)[roomId]?.takeIf { it.isRinging(System.currentTimeMillis()) }
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("incoming_calls", Context.MODE_PRIVATE)
+
+    private fun load(ctx: Context): Map<String, IncomingCall> = prefs(ctx).all.mapNotNull { (roomId, value) ->
+        try {
+            val o = JSONObject(value as String)
+            IncomingCall(
+                roomId, o.getString("caller"), o.getBoolean("test"), o.getLong("until"),
+                seen = o.optBoolean("seen"),
+                screenRings = o.optBoolean("screen_rings"),
+                end = CallEnd.entries.find { it.name == o.optString("end") },
+                endedAt = o.optLong("ended_at"),
+            )
+        } catch (e: JSONException) {
+            Log.e(TAG, "call unreadable", e)
+            null
+        }
+    }.associateBy { it.roomId }
+
+    private fun save(ctx: Context, call: IncomingCall) {
+        val value = JSONObject().put("caller", call.callerName).put("test", call.isTest).put("until", call.until)
+            .put("seen", call.seen).put("screen_rings", call.screenRings)
+            .put("end", call.end?.name).put("ended_at", call.endedAt)
+        prefs(ctx).edit().putString(call.roomId, value.toString()).apply()
+    }
+
+    private fun remove(ctx: Context, roomId: String) = prefs(ctx).edit().remove(roomId).apply()
+}
