@@ -27,6 +27,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- 席の警報 (alarm/)。落ちたときに鳴り直す予約と、鳴っている間の再起動に要る -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <uses-feature
         android:name="android.hardware.nfc"
@@ -94,6 +99,33 @@
             android:showWhenLocked="true"
             android:turnScreenOn="true"
             android:theme="@style/Theme.AlcoholChecker.NoActionBar" />
+
+        <activity
+            android:name=".alarm.SeatAlarmActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity=".seatalarm"
+            android:theme="@style/Theme.AlcoholChecker.SeatAlarm" />
+
+        <service
+            android:name=".alarm.SeatAlarmService"
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Sounds an alarm until the user stops it when a roll-call station goes down" />
+        </service>
+
+        <!-- 再起動と更新の知らせは OS が送るので、exported でなくても届く -->
+        <receiver
+            android:name=".alarm.SeatAlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <activity
             android:name=".qr.QrScannerActivity"

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
+import com.example.alcoholchecker.alarm.SeatAlarm
 import com.example.alcoholchecker.call.IncomingCallActivity
 import com.example.alcoholchecker.call.RoomWatcher
 import com.example.alcoholchecker.net.DeviceToken
@@ -45,6 +46,17 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
         if (data["type"] == "settings_changed") {
             Log.d(TAG, "Settings changed — re-fetching device settings")
             handleSettingsChanged()
+            return
+        }
+
+        // 席の警報。着信の再接続も 60 秒の鮮度判定も通さない (順序は at で決まる)
+        if (data["type"] == "seat_alarm") {
+            val priority = when (message.priority) {
+                RemoteMessage.PRIORITY_HIGH -> "high"
+                RemoteMessage.PRIORITY_NORMAL -> "normal"
+                else -> null
+            }
+            SeatAlarm.onMessage(this, data, priority)
             return
         }
 

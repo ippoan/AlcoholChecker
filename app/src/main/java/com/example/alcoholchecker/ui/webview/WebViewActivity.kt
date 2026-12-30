@@ -14,6 +14,7 @@ import android.nfc.Tag
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.GeolocationPermissions
@@ -47,6 +48,8 @@ import com.example.alcoholchecker.net.EnvironmentStore
 import com.example.alcoholchecker.nfc.CardType
 import com.example.alcoholchecker.nfc.NfcBridgeServer
 import com.example.alcoholchecker.nfc.NfcReader
+import com.example.alcoholchecker.alarm.SeatAlarm
+import com.example.alcoholchecker.alarm.SeatAlarmPermissions
 import com.example.alcoholchecker.call.IncomingCallActivity
 import com.example.alcoholchecker.call.RoomWatcher
 import com.example.alcoholchecker.screencapture.ScreenCaptureBridgeServer
@@ -519,11 +522,32 @@ class WebViewActivity : AppCompatActivity() {
         super.onResume()
         enableNfcForegroundDispatch()
         WatchdogService.sendHeartbeat()
+        SeatAlarm.onAppOpened(this)
+        showSeatAlarmHint()
 
         // プロビジョニング後の初回 onCreate で自動登録が動かなかった場合のリカバリ
         if (!isAutoRegistering && isDeviceOwnerNeedingRegistration()) {
             fileLog("onResume: retrying auto-registration")
             autoRegisterDeviceOwner()
+        }
+    }
+
+    /** 席の警報に要る許可が足りないときの案内 (Device Owner には出ない) */
+    private fun showSeatAlarmHint() {
+        val missing = SeatAlarmPermissions.hint(this)
+        binding.seatAlarmHint.visibility = if (missing == null) View.GONE else View.VISIBLE
+        if (missing == null) return
+        binding.seatAlarmHintText.text = missing.message
+        binding.seatAlarmHintOpen.setOnClickListener {
+            try {
+                startActivity(missing.settings)
+            } catch (e: android.content.ActivityNotFoundException) {
+                Log.w(TAG, "no settings screen for seat alarm permission", e)
+            }
+        }
+        binding.seatAlarmHintClose.setOnClickListener {
+            SeatAlarmPermissions.dismissHint(this)
+            binding.seatAlarmHint.visibility = View.GONE
         }
     }
 

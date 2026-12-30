@@ -6,4 +6,5 @@
     <color name="white">#FFFFFF</color>
     <color name="result_ok">#4CAF50</color>
     <color name="result_ng">#F44336</color>
+    <color name="seat_alarm_bg">#B71C1C</color>
 </resources>
