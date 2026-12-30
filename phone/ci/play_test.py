@@ -8,7 +8,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(__file__))
 import play
 
-COMPANY, PUBLIC = "org.ippoan.employee.ohishi", "org.ippoan.employee"
+COMPANY, PUBLIC = "org.ippoan.employee.ohishi2", "org.ippoan.employee"
 APPS = "/androidpublisher/v3/applications"
 
 
@@ -77,6 +77,7 @@ class PlayTest(unittest.TestCase):
         for work in [
             lambda: play.upload(self.file, "production"),
             lambda: play.release(40, self.file, "production"),
+            lambda: play.promote_public(40, "production"),
         ]:
             fake = Fake({(PUBLIC, "production"): track(40)})
             self.refused(fake, work)
@@ -90,14 +91,14 @@ class PlayTest(unittest.TestCase):
             ("GET", f"{APPS}/{PUBLIC}/edits/E/tracks/internal"),
             ("POST", f"{APPS}/{COMPANY}/edits"),
             ("GET", f"{APPS}/{COMPANY}/edits/E/tracks/production"),
-            ("POST", f"/upload{APPS}/{COMPANY}/edits/E/apks?uploadType=media"),
+            ("POST", f"/upload{APPS}/{COMPANY}/edits/E/bundles?uploadType=media"),
             ("PUT", f"{APPS}/{COMPANY}/edits/E/tracks/production"),
             ("POST", f"{APPS}/{COMPANY}/edits/E:commit"),
         ])
         self.assertEqual(fake.bodies, [
-            (b"app", "application/vnd.android.package-archive"),
+            (b"app", "application/octet-stream"),
             {"track": "production", **track(40, releaseNotes=[{"language": "ja-JP", "text": NOTES}])}])
-        self.assertEqual(out, "org.ippoan.employee.ohishi: 製品版に versionCode 40 を出した (前は 33)")
+        self.assertEqual(out, "org.ippoan.employee.ohishi2: 製品版に versionCode 40 を出した (前は 33)")
 
     def test_release_refuses_empty_or_long_notes_before_calling_play(self):
         tracks = {(PUBLIC, "internal"): track(40)}
@@ -127,6 +128,44 @@ class PlayTest(unittest.TestCase):
         fake = Fake({(PUBLIC, "internal"): track(40)}, sent=39)
         self.refused(fake, lambda: play.release(40, self.file, "internal"))
         self.assertEqual(len(fake.bodies), 1)
+
+    def test_promote_public_writes_only_the_public_production_track(self):
+        fake = Fake({(PUBLIC, "internal"): track(40), (PUBLIC, "production"): track(33), (COMPANY, "production"): track(41)})
+        out = self.run_with(fake, lambda: play.promote_public(40, "internal"))
+        # edit は 1 つだけ。ファイルは上げず、会社用には触らない
+        self.assertEqual(fake.calls, [
+            ("POST", f"{APPS}/{PUBLIC}/edits"),
+            ("GET", f"{APPS}/{PUBLIC}/edits/E/tracks/internal"),
+            ("GET", f"{APPS}/{PUBLIC}/edits/E/tracks/production"),
+            ("PUT", f"{APPS}/{PUBLIC}/edits/E/tracks/production"),
+            ("POST", f"{APPS}/{PUBLIC}/edits/E:commit"),
+        ])
+        self.assertEqual(fake.bodies, [
+            {"track": "production", **track(40, releaseNotes=[{"language": "ja-JP", "text": NOTES}])}])
+        self.assertEqual(out, "org.ippoan.employee: 製品版に versionCode 40 を出した (前は 33)")
+
+    def test_promote_public_accepts_the_first_production_release(self):
+        out = self.run_with(Fake({(PUBLIC, "internal"): track(40)}), lambda: play.promote_public(40, "internal"))
+        self.assertEqual(out, "org.ippoan.employee: 製品版に versionCode 40 を出した (前は 0)")
+
+    def test_promote_public_refuses_empty_or_long_notes_before_calling_play(self):
+        for name, text in [("空", ""), ("空白だけ", " \n "), ("501 文字", "あ" * 501)]:
+            with self.subTest(name):
+                self.set_notes(text)
+                fake = Fake({(PUBLIC, "internal"): track(40)})
+                self.refused(fake, lambda: play.promote_public(40, "internal"))
+                self.assertEqual(fake.calls, [])
+
+    def test_promote_public_refuses_untested_or_old_versions(self):
+        tested = {(PUBLIC, "internal"): track(40)}
+        for name, tracks in [
+            ("試していない", {(PUBLIC, "internal"): track(39), (COMPANY, "internal"): track(40)}),
+            ("下書きのまま", {(PUBLIC, "internal"): track(40, status="draft")}),
+            ("今の製品版と同じ", {**tested, (PUBLIC, "production"): track(40)}),
+            ("今の製品版より古い", {**tested, (PUBLIC, "production"): track(41)}),
+        ]:
+            with self.subTest(name):
+                self.refused(Fake(tracks), lambda: play.promote_public(40, "internal"))
 
 
 if __name__ == "__main__":

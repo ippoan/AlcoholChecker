@@ -1,7 +1,7 @@
 name: 社員アプリ
 
 # 社員アプリ (phone/ の :employee。AlcoholChecker とは別のビルド) の試験と release APK。PR では artifact に置くだけ。
-# master に入ると、公開用の AAB だけを Play の**テスト版**に自動で上げる。会社用の APK は artifact に残し、公開用で試した版を employee-play-promote.yml (手で動かす) が全員に出す。
+# master に入ると、公開用の AAB だけを Play の**テスト版**に自動で上げる。会社用の AAB は artifact に残し、公開用で試した版を employee-play-promote.yml (手で動かす) が全員に出す。
 # AlcoholChecker の release.yml とは別で、GitHub Release・gh-pages・端末への OTA には触れない。
 on:
   push:
@@ -45,18 +45,14 @@ jobs:
       - name: Unit tests
         run: ./gradlew :phonetenko:testReleaseUnitTest :support:testReleaseUnitTest :employee:testReleaseUnitTest
 
-      - name: Decode keystore
-        env:
-          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-        run: printf '%s' "$KEYSTORE_BASE64" | base64 -d > employee/release.keystore
-
-      - name: Build release APK
+      # 一般の Play ストアに出すのは AAB (新しい公開アプリは APK では出せない)。ID は org.ippoan.employee
+      - name: Build public app
         env:
           EMPLOYEE_VERSION_CODE: ${{ github.run_number }}
-          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
-          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        # 一般の Play ストアに出すのは AAB (新しい公開アプリは APK では出せない)。ID は org.ippoan.employee
-        run: ./gradlew :employee:assembleRelease :employee:bundleRelease
+          KEYSTORE_BASE64: ${{ secrets.EMPLOYEE_UPLOAD_KEYSTORE_BASE64 }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.EMPLOYEE_UPLOAD_KEY_PASSWORD }}
+          UPLOAD_CERT: 10:AA:9B:6C:94:16:85:35:C7:9D:3B:E9:FB:B5:73:C5:F6:35:F9:61:83:11:B2:A4:D3:0F:31:9C:19:C9:30:63
+        run: ci/build.sh
 
       # 依存が足した許可も含む、出来上がった APK の中身を見えるようにする
       - name: Inspect APK
@@ -85,27 +81,26 @@ jobs:
           path: phone/employee/build/outputs/bundle/release/employee-release.aab
           if-no-files-found: error
 
-      # 会社の管理ツールから配る分 (Play の限定公開)。中身は上と同じで、ID と名前だけが違う。employee-play-promote.yml がこの artifact を製品版に出す
-      - name: Build company APK
+      # 会社の管理ツールから配る分 (Play の限定公開)。中身は上と同じで、ID と名前だけが違う。employee-play-promote.yml がこの artifact を製品版に出す。
+      # 前の ID (org.ippoan.employee.ohishi) は、漏れた鍵で署名して配っていたのでやめた (2026-12-28)
+      - name: Build company app
         env:
-          EMPLOYEE_APPLICATION_ID: org.ippoan.employee.ohishi
+          EMPLOYEE_APPLICATION_ID: org.ippoan.employee.ohishi2
           EMPLOYEE_VERSION_CODE: ${{ github.run_number }}
-          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
-          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.EMPLOYEE_COMPANY_UPLOAD_KEYSTORE_BASE64 }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.EMPLOYEE_COMPANY_UPLOAD_KEY_PASSWORD }}
+          UPLOAD_CERT: FA:33:A3:CA:39:02:7B:37:B8:5A:EF:5D:AF:D2:6F:54:E4:42:0F:E9:D9:09:57:2E:07:C9:51:64:9C:74:5D:69
         run: |
           set -euo pipefail
-          ./gradlew :employee:assembleRelease
-          APK=employee/build/outputs/apk/release/employee-release.apk
-          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
-          "$TOOLS/apksigner" verify "$APK"
-          BADGING=$("$TOOLS/aapt2" dump badging "$APK")
+          ci/build.sh
+          BADGING=$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging employee/build/outputs/apk/release/employee-release.apk)
           grep -q "^package: name='$EMPLOYEE_APPLICATION_ID' " <<<"$BADGING"
           grep -q "^application-label:'社員アプリ'$" <<<"$BADGING"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: employee-company-apk
-          path: phone/employee/build/outputs/apk/release/employee-release.apk
+          name: employee-company-aab
+          path: phone/employee/build/outputs/bundle/release/employee-release.aab
           if-no-files-found: error
 
   # 公開用の AAB を Play のテスト版へ。鍵は置かず、master のこの workflow だけが借りられる (Google 側で ref を縛る)。
