@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.example.alcoholchecker.alarm.SeatAlarm
 import com.example.alcoholchecker.alarm.SeatAlarmReceipts
+import com.example.alcoholchecker.call.CallDelivery
 import com.example.alcoholchecker.call.CallEnd
 import com.example.alcoholchecker.call.IncomingCalls
 import com.example.alcoholchecker.call.RoomWatcher
@@ -73,11 +74,8 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
             )
             SeatAlarmReceipts.flush(this)
         }
-        // 記録の id がどの部屋の分か。本物の呼び出しの最初の知らせにだけ付く
-        val deliveryRoomId = data["delivery_room_id"]
-        if (data["type"] == "incoming_call" && deliveryId != null && deliveryRoomId != null) {
-            IncomingCalls.attachDelivery(this, deliveryRoomId, deliveryId)
-        }
+        val delivery = CallDelivery.of(data)
+        delivery?.let { IncomingCalls.attachDelivery(this, it) }
 
         // FCM が届いた = WebSocket が切れている可能性 → 即座に再接続を試行
         val watcher = RoomWatcher.activeInstance
@@ -145,15 +143,21 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
         }
 
         if (newRoomIds.isEmpty()) {
+            // 上で付けた後に WebSocket が鳴らしたかもしれない
+            delivery?.let { IncomingCalls.attachDelivery(this, it) }
             Log.d(TAG, "All rooms already notified via WebSocket — skipping FCM")
             return
         }
 
         // 最初の新規 room で着信画面を表示
-        val roomId = newRoomIds.firstOrNull { IncomingCalls.isNew(this, it, fromList = false) } ?: return
+        val roomId = newRoomIds.firstOrNull { IncomingCalls.isNew(this, it, fromList = false) }
+        if (roomId == null) {
+            delivery?.let { IncomingCalls.attachDelivery(this, it) }
+            return
+        }
         Log.d(TAG, "Showing incoming call for room: $roomId (via FCM)")
 
-        IncomingCalls.showTenko(this, roomId, fromList = false, deliveryId.takeIf { roomId == deliveryRoomId })
+        IncomingCalls.showTenko(this, roomId, fromList = false, delivery)
     }
 
     private fun handleSettingsChanged() {

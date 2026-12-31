@@ -29,27 +29,29 @@ object IncomingCalls {
     private val main = Handler(Looper.getMainLooper())
 
     /** @param fromList 部屋の一覧 (WebSocket) に現れた。false なら FCM */
-    fun showTenko(ctx: Context, roomId: String, fromList: Boolean, deliveryId: String? = null) =
-        show(ctx, roomId, isTest = false, fromList, deliveryId)
+    fun showTenko(ctx: Context, roomId: String, fromList: Boolean, delivery: CallDelivery? = null) =
+        show(ctx, roomId, isTest = false, fromList, delivery?.takeIf { it.roomId == roomId })
 
     fun showTest(ctx: Context, deliveryId: String?) =
-        show(ctx, TEST_ROOM_ID, isTest = true, fromList = false, deliveryId)
+        show(ctx, TEST_ROOM_ID, isTest = true, fromList = false, deliveryId?.let { CallDelivery(it, TEST_ROOM_ID) })
 
     private fun show(
-        ctx: Context, roomId: String, isTest: Boolean, fromList: Boolean, deliveryId: String?,
+        ctx: Context, roomId: String, isTest: Boolean, fromList: Boolean, delivery: CallDelivery?,
     ) {
         val app = ctx.applicationContext
         synchronized(this) {
             // WebSocket と FCM の両方から届く
             if (!isNew(app, roomId, fromList)) {
-                if (deliveryId != null) attachDelivery(app, roomId, deliveryId)
+                if (delivery != null) attachDelivery(app, delivery)
+                // FCM が一覧より先に鳴らしていても、一覧から消えたら切れたと分かるようにする
+                if (fromList) load(app)[roomId]?.takeIf { !it.seen }?.let { save(app, it.copy(seen = true)) }
                 return
             }
             val now = System.currentTimeMillis()
             load(app).values.filter { CallPolicy.isNew(it, now, fromList = false) }.forEach { remove(app, it.roomId) }
             val call = IncomingCall(
-                roomId, CallKind.of(roomId).detail, isTest, now + CallPolicy.RING_MS,
-                seen = fromList, deliveryId = deliveryId,
+                roomId, delivery?.caller ?: CallKind.of(roomId).detail, isTest, now + CallPolicy.RING_MS,
+                seen = fromList, deliveryId = delivery?.id,
             )
             IncomingCallNotifications.scheduleTimeout(app, call)
             present(app, call)
@@ -58,17 +60,25 @@ object IncomingCalls {
     }
 
     /**
-     * WebSocket で先に鳴った着信に、後から届いた FCM の記録の id を付ける。もう終わっていれば結果をすぐ知らせる。
-     * これから新しく鳴らす部屋なら何もしない (id は [showTenko] に渡す)
+     * WebSocket で先に鳴った着信に、後から届いた FCM の記録の id と氏名を付ける。もう終わっていれば結果をすぐ知らせる。
+     * 鳴っていれば画面と通知の文だけを替え、鳴らし直さない。
+     * これから新しく鳴らす部屋なら何もしない ([showTenko] に渡す)
      */
-    fun attachDelivery(ctx: Context, roomId: String, deliveryId: String) {
+    fun attachDelivery(ctx: Context, delivery: CallDelivery) {
         val app = ctx.applicationContext
         val call = synchronized(this) {
-            val known = load(app)[roomId] ?: return
-            if (CallPolicy.isNew(known, System.currentTimeMillis(), fromList = false)) return
-            val attached = known.withDelivery(deliveryId)
+            val known = load(app)[delivery.roomId] ?: return
+            val now = System.currentTimeMillis()
+            if (CallPolicy.isNew(known, now, fromList = false)) return
+            val attached = known.withDelivery(delivery)
             if (attached == known) return
             save(app, attached)
+            if (attached.callerName != known.callerName && attached.isRinging(now)) {
+                IncomingCallNotifications.updateText(app, attached)
+                main.post { IncomingCallActivity.showCaller(attached.roomId, attached.callerName) }
+            }
+            // 結果は id が付いたときに知らせてある
+            if (attached.deliveryId == known.deliveryId) return
             attached
         }
         reportResult(app, call)

@@ -50,6 +50,25 @@ internal object IncomingCallNotifications {
 
     fun show(ctx: Context, call: IncomingCall, how: CallPresentation) {
         ensureChannels(ctx)
+        nm(ctx).cancel(call.roomId, ID_CALL) // 更新では、鳴り直しも全画面の開き直しもしない
+        nm(ctx).notify(call.roomId, ID_CALL, build(ctx, call, how))
+    }
+
+    /**
+     * 出ている通知の文だけを替える。消さずに、チャンネルもフラグも出したときと同じにして、音と全画面に触らない。
+     * 出ていなければ何もしない。止めた後に出し直さないよう、[IncomingCalls] のロックの中から呼ぶ
+     */
+    fun updateText(ctx: Context, call: IncomingCall) {
+        val posted = nm(ctx).activeNotifications.find { it.tag == call.roomId && it.id == ID_CALL } ?: return
+        val how = when (posted.notification.channelId) {
+            CH_RING -> CallPresentation.FULL_SCREEN
+            CH_SILENT -> CallPresentation.SILENT
+            else -> CallPresentation.DIRECT
+        }
+        nm(ctx).notify(call.roomId, ID_CALL, build(ctx, call, how))
+    }
+
+    private fun build(ctx: Context, call: IncomingCall, how: CallPresentation): Notification {
         val screen = activityIntent(ctx, call.roomId, answer = false)
         val channel = when (how) {
             CallPresentation.FULL_SCREEN -> CH_RING
@@ -73,8 +92,7 @@ internal object IncomingCallNotifications {
         if (how == CallPresentation.FULL_SCREEN) builder.setFullScreenIntent(screen, true)
         val n = builder.build()
         if (how == CallPresentation.FULL_SCREEN) n.flags = n.flags or Notification.FLAG_INSISTENT
-        nm(ctx).cancel(call.roomId, ID_CALL) // 更新では、鳴り直しも全画面の開き直しもしない
-        nm(ctx).notify(call.roomId, ID_CALL, n)
+        return n
     }
 
     fun showMissed(ctx: Context, call: IncomingCall) {
@@ -91,6 +109,7 @@ internal object IncomingCallNotifications {
                 .setSmallIcon(R.drawable.ic_incoming_call)
                 .setContentTitle(CallKind.of(call.roomId).missedTitle)
                 .setContentText(call.callerName)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .build(),

@@ -25,7 +25,25 @@ enum class CallEnd(val quietMs: Long) {
 }
 
 /**
+ * 本物の呼び出しの、最初の知らせ (FCM) にだけ付くもの。
+ * @param id 「呼び出しの記録」の id
+ * @param roomId どの部屋の分か。知らせにはほかの部屋も並ぶので、別の部屋に付けないために見る
+ * @param caller 呼んでいる乗務員の「営業所 氏名」。分からなければ null。ログに出さない
+ */
+class CallDelivery(val id: String, val roomId: String, val caller: String? = null) {
+    companion object {
+        fun of(data: Map<String, String>): CallDelivery? {
+            if (data["type"] != "incoming_call") return null
+            val id = data["delivery_id"]?.takeIf { it.isNotEmpty() } ?: return null
+            val roomId = data["delivery_room_id"] ?: return null
+            return CallDelivery(id, roomId, data["caller"]?.takeIf { it.isNotBlank() })
+        }
+    }
+}
+
+/**
  * 届いた着信 (時刻は端末の時計、ms)。
+ * @param callerName 呼んでいる乗務員の「営業所 氏名」。分からなければ [CallKind.detail]
  * @param until ここまで鳴らす。過ぎたら不在
  * @param seen サーバーの部屋の一覧 (WebSocket) で見たことがある
  * @param screenRings 着信の画面が鳴らす。false なら通知が鳴らすか、席の警報中で鳴らさない
@@ -55,8 +73,14 @@ data class IncomingCall(
         resultAt = if (result == null) now else resultAt,
     )
 
-    /** 後から届いた FCM の id を付ける。もう在れば、同じ部屋の別の送信なので付けない */
-    fun withDelivery(id: String) = if (deliveryId == null) copy(deliveryId = id) else this
+    /**
+     * 後から届いた FCM の id と氏名を付ける。id がもう在れば、同じ部屋の別の送信なので id は替えない。
+     * 別の部屋の分なら何も変えない
+     */
+    fun withDelivery(delivery: CallDelivery) = if (delivery.roomId != roomId) this else copy(
+        deliveryId = deliveryId ?: delivery.id,
+        callerName = delivery.caller ?: callerName,
+    )
 }
 
 /** 着信の出し方 */

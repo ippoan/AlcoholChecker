@@ -236,9 +236,10 @@ class RoomWatcher(private val context: Context) {
                     notifiedRooms.removeAll(removedRooms)
                     IncomingCalls.onRooms(context, newRooms)
                     for (roomId in addedRooms) {
-                        notifiedRooms.add(roomId)
                         Log.d(TAG, "New room detected: $roomId")
                         onNewRoom?.invoke(roomId)
+                        // 鳴らした後に入れる。先だと、間に届いた FCM が、まだ無い着信に id と氏名を付けられずに捨てる
+                        notifiedRooms.add(roomId)
                     }
                 }
                 "room_answered" -> {
