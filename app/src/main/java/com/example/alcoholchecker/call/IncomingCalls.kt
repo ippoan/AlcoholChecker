@@ -30,13 +30,13 @@ object IncomingCalls {
 
     /** @param fromList 部屋の一覧 (WebSocket) に現れた。false なら FCM */
     fun showTenko(ctx: Context, roomId: String, fromList: Boolean, deliveryId: String? = null) =
-        show(ctx, roomId, "ドライバー点呼要求", isTest = false, fromList, deliveryId)
+        show(ctx, roomId, isTest = false, fromList, deliveryId)
 
     fun showTest(ctx: Context, deliveryId: String?) =
-        show(ctx, TEST_ROOM_ID, "FCMテスト通知", isTest = true, fromList = false, deliveryId)
+        show(ctx, TEST_ROOM_ID, isTest = true, fromList = false, deliveryId)
 
     private fun show(
-        ctx: Context, roomId: String, callerName: String, isTest: Boolean, fromList: Boolean, deliveryId: String?,
+        ctx: Context, roomId: String, isTest: Boolean, fromList: Boolean, deliveryId: String?,
     ) {
         val app = ctx.applicationContext
         synchronized(this) {
@@ -48,7 +48,8 @@ object IncomingCalls {
             val now = System.currentTimeMillis()
             load(app).values.filter { CallPolicy.isNew(it, now, fromList = false) }.forEach { remove(app, it.roomId) }
             val call = IncomingCall(
-                roomId, callerName, isTest, now + CallPolicy.RING_MS, seen = fromList, deliveryId = deliveryId,
+                roomId, CallKind.of(roomId).detail, isTest, now + CallPolicy.RING_MS,
+                seen = fromList, deliveryId = deliveryId,
             )
             IncomingCallNotifications.scheduleTimeout(app, call)
             present(app, call)

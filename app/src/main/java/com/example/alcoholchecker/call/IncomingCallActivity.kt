@@ -75,8 +75,6 @@ class IncomingCallActivity : AppCompatActivity() {
 
         current = this
 
-        binding.textCallLabel.text = "遠隔点呼"
-
         binding.buttonAnswer.setOnClickListener {
             answerCall()
         }
@@ -114,6 +112,7 @@ class IncomingCallActivity : AppCompatActivity() {
             finish()
             return
         }
+        binding.textCallLabel.text = CallKind.of(call.roomId).label
         binding.textCallerName.text = call.callerName
         when {
             answer -> answerWhenUnlocked(call)

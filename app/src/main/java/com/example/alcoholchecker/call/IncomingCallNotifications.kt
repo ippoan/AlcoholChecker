@@ -59,7 +59,7 @@ internal object IncomingCallNotifications {
         val reject = IncomingCallReceiver.pending(ctx, IncomingCallReceiver.ACTION_REJECT, call.roomId)
         val builder = Notification.Builder(ctx, channel)
             .setSmallIcon(R.drawable.ic_incoming_call)
-            .setContentTitle("遠隔点呼の着信")
+            .setContentTitle(CallKind.of(call.roomId).title)
             .setContentText(call.callerName)
             .setCategory(Notification.CATEGORY_CALL)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -89,7 +89,7 @@ internal object IncomingCallNotifications {
             call.roomId, ID_MISSED,
             Notification.Builder(ctx, CH_STATUS)
                 .setSmallIcon(R.drawable.ic_incoming_call)
-                .setContentTitle("不在: 遠隔点呼の着信")
+                .setContentTitle(CallKind.of(call.roomId).missedTitle)
                 .setContentText(call.callerName)
                 .setContentIntent(open)
                 .setAutoCancel(true)
