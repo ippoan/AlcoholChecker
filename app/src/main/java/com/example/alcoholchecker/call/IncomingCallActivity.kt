@@ -3,6 +3,7 @@ package com.example.alcoholchecker.call
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.Ringtone
@@ -11,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.view.View
 import android.view.WindowManager
 import android.util.Log
 import androidx.appcompat.app.AppCompatActivity
@@ -44,7 +46,7 @@ class IncomingCallActivity : AppCompatActivity() {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .putExtra(EXTRA_ROOM_ID, roomId)
 
-        // 下の 3 つはメインスレッドから呼ぶ
+        // 下の 4 つはメインスレッドから呼ぶ
 
         internal fun isOpen(roomId: String): Boolean = current?.call?.roomId == roomId
 
@@ -53,6 +55,11 @@ class IncomingCallActivity : AppCompatActivity() {
                 it.stopRingtoneAndVibration()
                 it.finish()
             }
+        }
+
+        /** 後から分かった氏名に、文だけを替える。鳴らし方には触らない */
+        internal fun showCaller(roomId: String, name: String) {
+            current?.takeIf { it.call?.roomId == roomId }?.let { it.binding.textCallerName.text = name }
         }
 
         internal fun silence() {
@@ -74,6 +81,11 @@ class IncomingCallActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         current = this
+
+        // 横向きは低いので、氏名がボタンに重ならないよう絵を出さない
+        if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            binding.iconCaller.visibility = View.GONE
+        }
 
         binding.buttonAnswer.setOnClickListener {
             answerCall()

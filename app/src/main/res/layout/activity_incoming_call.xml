@@ -37,15 +37,22 @@
         app:layout_constraintTop_toBottomOf="@id/textCallLabel"
         app:tint="#FF4CAF50" />
 
-    <!-- 発信者名 -->
+    <!-- 営業所と氏名。長ければ折り返し、ボタンの上に収まらなければ字を縮める -->
     <TextView
         android:id="@+id/textCallerName"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
         android:layout_marginTop="16dp"
-        android:textColor="#AAFFFFFF"
-        android:textSize="18sp"
-        tools:text="ドライバー点呼要求"
+        android:layout_marginBottom="8dp"
+        android:gravity="top|center_horizontal"
+        android:textColor="@android:color/white"
+        android:textSize="28sp"
+        android:textStyle="bold"
+        app:autoSizeMaxTextSize="28sp"
+        app:autoSizeMinTextSize="14sp"
+        app:autoSizeTextType="uniform"
+        tools:text="釧路営業所 山田 太郎"
+        app:layout_constraintBottom_toTopOf="@id/buttonAnswer"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/iconCaller" />

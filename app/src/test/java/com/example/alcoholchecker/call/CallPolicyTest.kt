@@ -78,15 +78,59 @@ class CallPolicyTest {
         assertEquals(CallEnd.GONE, CallPolicy.afterList(seen.ended(CallEnd.REJECTED, 6), emptySet(), 8).end)
     }
 
+    private val waiting = IncomingCall("r", CallKind.IT_TENKO.detail, isTest = false, until = 60_000)
+    private fun delivery(id: String, caller: String? = "釧路営業所 山田 太郎", roomId: String = "r") =
+        CallDelivery(id, roomId, caller)
+
     @Test
-    fun `後から届いた記録の id は、まだ無い着信にだけ付く`() {
-        val attached = call.withDelivery("d1")
-        assertEquals("d1", attached.deliveryId)
-        assertEquals("d1", attached.withDelivery("d2").deliveryId)
-        assertEquals(attached, attached.withDelivery("d1"))
-        // 終わった後に届いても付き、結果は変わらない
-        val late = call.ended(CallEnd.REJECTED, 10).withDelivery("d1")
-        assertEquals("d1" to CallEnd.REJECTED, late.deliveryId to late.result)
+    fun `後から届いた記録の id と氏名が付き、鳴り方は変わらない`() {
+        val attached = waiting.withDelivery(delivery("d1"))
+        assertEquals(waiting.copy(deliveryId = "d1", callerName = "釧路営業所 山田 太郎"), attached)
+        // 同じものがもう一度届いても変わらない
+        assertEquals(attached, attached.withDelivery(delivery("d1")))
+    }
+
+    @Test
+    fun `id が既に在れば替えず、氏名だけ付ける`() {
+        val known = waiting.copy(deliveryId = "d1")
+        assertEquals(known.copy(callerName = "釧路営業所 山田 太郎"), known.withDelivery(delivery("d2")))
+    }
+
+    @Test
+    fun `氏名が無ければ、今の文のまま`() {
+        assertEquals(waiting.copy(deliveryId = "d1"), waiting.withDelivery(delivery("d1", caller = null)))
+        val named = waiting.withDelivery(delivery("d1"))
+        assertEquals(named, named.withDelivery(delivery("d1", caller = null)))
+    }
+
+    @Test
+    fun `別の部屋の id と氏名は付けない`() {
+        assertEquals(waiting, waiting.withDelivery(delivery("d1", roomId = "other")))
+    }
+
+    @Test
+    fun `終わった後に届いても id と氏名が付き、結果は変わらない`() {
+        val ended = waiting.ended(CallEnd.REJECTED, 10)
+        assertEquals(
+            ended.copy(deliveryId = "d1", callerName = "釧路営業所 山田 太郎"),
+            ended.withDelivery(delivery("d1")),
+        )
+    }
+
+    @Test
+    fun `FCM から、記録の id と部屋と氏名を読む`() {
+        val data = mapOf(
+            "type" to "incoming_call", "delivery_id" to "d1", "delivery_room_id" to "r", "caller" to "釧路営業所 山田 太郎",
+        )
+        fun read(data: Map<String, String>) = CallDelivery.of(data)?.let { Triple(it.id, it.roomId, it.caller) }
+        assertEquals(Triple("d1", "r", "釧路営業所 山田 太郎"), read(data))
+        assertEquals(Triple("d1", "r", null), read(data - "caller"))
+        assertEquals(Triple("d1", "r", null), read(data + ("caller" to " ")))
+        // どの部屋の分か分からない氏名は使わない
+        assertEquals(null, read(data - "delivery_room_id"))
+        assertEquals(null, read(data - "delivery_id"))
+        assertEquals(null, read(data + ("delivery_id" to "")))
+        assertEquals(null, read(data + ("type" to "test")))
     }
 
     @Test
