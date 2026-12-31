@@ -39,6 +39,7 @@ import androidx.lifecycle.lifecycleScope
 import java.security.MessageDigest
 import com.example.alcoholchecker.ble.BleBridgeServer
 import com.example.alcoholchecker.ble.BleDeviceManager
+import com.example.alcoholchecker.ble.isBleGranted
 import com.example.alcoholchecker.bluetooth.BtPairState
 import com.example.alcoholchecker.bluetooth.BtPairing
 import com.example.alcoholchecker.databinding.ActivityWebviewBinding
@@ -110,11 +111,14 @@ class WebViewActivity : AppCompatActivity() {
     private val blePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
-        val allGranted = permissions.entries.all { it.value }
-        if (allGranted) {
+        bleAsking = false
+        // 許可の画面と自動付与 (Device Owner) が重なると、結果は空でも権限は付いている
+        if (isBleGranted(permissions) || hasBlePermissions()) {
             startBle()
         } else {
             Log.w(TAG, "BLE permissions denied")
+            bleReset = false
+            bleDeviceManager?.reportNoPermission()
         }
     }
 
@@ -291,13 +295,14 @@ class WebViewActivity : AppCompatActivity() {
         setupBackNavigation()
         setupNfc()
         startNfcBridgeServer()
+        // setupBle が許可を求める前に付けておく
+        val isDeviceOwner = autoGrantPermissionsIfDeviceOwner()
         setupBle()
         setupSerial()
         setupScreenCapture()
         startWatchdogService()
         startHeartbeat()
         startBridgeHealthCheck()
-        val isDeviceOwner = autoGrantPermissionsIfDeviceOwner()
         // Device Owner なら自動付与済み、それ以外はオーバーレイ権限を要求しない
         // (サイドロードアプリは設定UIから有効にできないため)
         requestCameraPermissionIfNeeded()
@@ -499,14 +504,8 @@ class WebViewActivity : AppCompatActivity() {
     }
 
     private fun restartBleBridge() {
-        val oldOnCommand = bleBridgeServer?.onCommand
         try { bleBridgeServer?.stop(1000) } catch (_: Exception) {}
-        bleBridgeServer = BleBridgeServer().apply {
-            isReuseAddr = true
-            connectionLostTimeout = 5
-            onCommand = oldOnCommand
-            startSafe(TAG, "BLE")
-        }
+        startBleBridgeServer()
     }
 
     private fun restartFc1200Bridge() {
@@ -784,22 +783,32 @@ class WebViewActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupBle() {
-        // Start BLE bridge WebSocket server
+    private fun startBleBridgeServer() {
         bleBridgeServer = BleBridgeServer().apply {
             isReuseAddr = true
             connectionLostTimeout = 5
             onCommand = { command ->
                 runOnUiThread {
                     when (command) {
-                        "scan" -> onBlePressed(reset = false)
-                        "reset" -> onBlePressed(reset = true)
-                        "stop" -> bleDeviceManager?.stopScan()
+                        "scan" -> onBleRequested(reset = false)
+                        "reset" -> onBleRequested(reset = true)
+                        "stop" -> if (isDeviceOwner) bleDeviceManager?.stopScan() else releaseBle()
                     }
+                }
+            }
+            onNoClients = {
+                runOnUiThread {
+                    // 待っている間に、読み直したページがつながっていることがある
+                    if (!isDeviceOwner && bleBridgeServer?.connections.isNullOrEmpty()) releaseBle()
                 }
             }
             startSafe(TAG, "BLE")
         }
+    }
+
+    private fun setupBle() {
+        // Start BLE bridge WebSocket server
+        startBleBridgeServer()
 
         // Setup BLE device manager
         bleDeviceManager = BleDeviceManager(this, always = isDeviceOwner).apply {
@@ -808,7 +817,7 @@ class WebViewActivity : AppCompatActivity() {
             }
         }
 
-        // キオスクだけが、開いたらすぐ探す。ほかの端末は、画面で機器の接続を押すまで許可も求めない
+        // キオスクだけが、開いたらすぐ探す。ほかの端末は、測定の画面が頼むまで許可も求めない
         if (isDeviceOwner) startBleWithPermission()
     }
 
@@ -816,47 +825,58 @@ class WebViewActivity : AppCompatActivity() {
         getSystemService(android.app.admin.DevicePolicyManager::class.java)?.isDeviceOwnerApp(packageName) == true
     }
 
+    // 下の 3 つはメインスレッドだけで触る
+    /** 測定の画面が探すよう頼んでいる ("scan"・"reset" から "stop" まで) */
+    private var bleWanted = false
+
     /** 許可の画面から戻った後に、つなぎ直す ("reset") か */
     private var bleReset = false
 
-    /** 画面で機器の接続を押した ("scan"・"reset") */
-    private fun onBlePressed(reset: Boolean) {
+    /** 許可の画面を出している。重ねて頼むと、空の結果が返る */
+    private var bleAsking = false
+
+    /** 測定の画面が、体温計・血圧計を探すよう頼んだ */
+    private fun onBleRequested(reset: Boolean) {
         // 裏にいる間は機器をつかまない
         if (!isDeviceOwner && !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return
-        bleReset = reset
+        bleWanted = true
+        bleReset = bleReset || reset
         startBleWithPermission()
+    }
+
+    /** 近くのキオスクが使えるように、機器を放す。次に頼まれるまでつながない */
+    private fun releaseBle() {
+        bleWanted = false
+        bleReset = false
+        bleDeviceManager?.release()
     }
 
     override fun onStop() {
         super.onStop()
-        // 近くのキオスクが体温計・血圧計を使えるように放す。戻っても、押すまでつながない
-        if (!isDeviceOwner) bleDeviceManager?.release()
+        if (!isDeviceOwner) releaseBle()
     }
 
+    private val blePermissions: Array<String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+
+    private fun hasBlePermissions(): Boolean = blePermissions.all { hasPermission(it) }
+
     private fun startBleWithPermission() {
-        val permissions = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            arrayOf(
-                Manifest.permission.BLUETOOTH_SCAN,
-                Manifest.permission.BLUETOOTH_CONNECT,
-            )
-        } else {
-            arrayOf(
-                Manifest.permission.ACCESS_FINE_LOCATION
-            )
-        }
-
-        val allGranted = permissions.all {
-            ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
-        }
-
-        if (allGranted) {
+        if (hasBlePermissions()) {
             startBle()
-        } else {
-            blePermissionLauncher.launch(permissions)
+        } else if (!bleAsking) {
+            bleAsking = true
+            blePermissionLauncher.launch(blePermissions)
         }
     }
 
     private fun startBle() {
+        // 許可の画面を出している間に、測定の画面が閉じられた
+        if (!isDeviceOwner && !bleWanted) return
         val ble = bleDeviceManager ?: return
         ble.enable()
         if (bleReset) ble.resetAndRescan() else ble.startScan()
@@ -1324,7 +1344,7 @@ class WebViewActivity : AppCompatActivity() {
             }
             onRoomAnswered = { roomId ->
                 Log.i(TAG, "Room answered: $roomId → dismissing incoming call if showing")
-                IncomingCalls.end(this@WebViewActivity, roomId, CallEnd.ANSWERED)
+                IncomingCalls.end(this@WebViewActivity, roomId, CallEnd.ANSWERED_ELSEWHERE)
             }
             onConnectionStateChanged = { connected ->
                 runOnUiThread {

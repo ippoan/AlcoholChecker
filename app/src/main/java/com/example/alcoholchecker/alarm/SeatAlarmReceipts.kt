@@ -37,7 +37,8 @@ internal data class SeatAlarmReceipt(
 }
 
 /**
- * 警報が「届いた」「止めた」をサーバーへ知らせる。鳴らす処理とは別に走り、失敗しても警報に影響しない。
+ * 警報と点呼の着信が「届いた」「止めた」と、着信の結果 (`CallEnd.event`) をサーバーへ知らせる。
+ * 鳴らす処理とは別に走り、失敗しても影響しない。
  *
  * 5 秒・30 秒で 2 回だけ送り直し、だめなら残して、次の FCM かアプリを開いたときに送る。
  */
@@ -121,8 +122,8 @@ internal object SeatAlarmReceipts {
                 conn.outputStream.use { it.write(body.toString().toByteArray()) }
                 val code = conn.responseCode
                 Log.i(TAG, "receipt ${receipt.event}: HTTP $code")
-                // 400・404 は中身がサーバーの記録と合わないので、送り直しても通らない
-                code in 200..299 || code == 400 || code == 404
+                // 400・404・422 は中身がサーバーの記録や形と合わないので、送り直しても通らない
+                code in 200..299 || code == 400 || code == 404 || code == 422
             } finally {
                 conn.disconnect()
             }

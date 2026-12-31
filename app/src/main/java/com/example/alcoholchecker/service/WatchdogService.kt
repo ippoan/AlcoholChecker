@@ -222,7 +222,7 @@ class WatchdogService : Service() {
             }
             onRoomAnswered = { roomId ->
                 Log.d(TAG, "Room answered: $roomId → dismissing incoming call if showing")
-                IncomingCalls.end(this@WatchdogService, roomId, CallEnd.ANSWERED)
+                IncomingCalls.end(this@WatchdogService, roomId, CallEnd.ANSWERED_ELSEWHERE)
             }
             start()
         }

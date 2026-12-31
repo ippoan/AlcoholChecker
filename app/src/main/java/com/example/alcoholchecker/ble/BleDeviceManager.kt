@@ -122,17 +122,21 @@ class BleDeviceManager(private val context: Context, always: Boolean) {
         deviceType = "thermometer",
         serviceUuid = HEALTH_THERMOMETER_SERVICE,
         characteristicUuid = TEMPERATURE_MEASUREMENT,
-        onDisconnect = { thermometerGatt = null }
+        onDisconnect = { if (it === thermometerGatt) thermometerGatt = null }
     ) { data -> parseTemperature(data) }
 
     private val bloodPressureGattCallback = createGattCallback(
         deviceType = "blood_pressure",
         serviceUuid = BLOOD_PRESSURE_SERVICE,
         characteristicUuid = BLOOD_PRESSURE_MEASUREMENT,
-        onDisconnect = { bloodPressureGatt = null }
+        onDisconnect = { if (it === bloodPressureGatt) bloodPressureGatt = null }
     ) { data -> parseBloodPressure(data) }
 
-    /** 利用者が機器の接続を押した */
+    /** 許可が無くて探せないことを画面へ知らせる */
+    fun reportNoPermission() =
+        emitJson("error", "message" to "Bluetooth の許可がないため、体温計・血圧計を探せません")
+
+    /** 測定の画面が探すよう頼んだ */
     fun enable() {
         enabled = true
     }
@@ -153,6 +157,8 @@ class BleDeviceManager(private val context: Context, always: Boolean) {
 
     fun startScan() {
         if (!enabled || isScanning) return
+        // 両方つながっていれば探すものが無い。画面は何度でも "scan" を送ってくる
+        if (thermometerGatt != null && bloodPressureGatt != null) return
         val adapter = bluetoothAdapter ?: run {
             emitJson("error", "message" to "Bluetooth not available")
             return
@@ -229,7 +235,7 @@ class BleDeviceManager(private val context: Context, always: Boolean) {
         deviceType: String,
         serviceUuid: UUID,
         characteristicUuid: UUID,
-        onDisconnect: () -> Unit,
+        onDisconnect: (BluetoothGatt) -> Unit,
         parseData: (ByteArray) -> JSONObject?
     ): BluetoothGattCallback {
         return object : BluetoothGattCallback() {
@@ -244,7 +250,8 @@ class BleDeviceManager(private val context: Context, always: Boolean) {
                         Log.d(TAG, "$deviceType disconnected")
                         emitJson("disconnected", "device" to deviceType)
                         gatt.close()
-                        onDisconnect()
+                        // つなぎ直した後に古い接続の切断が届いても、新しい接続を忘れない
+                        onDisconnect(gatt)
                         // Auto-rescan after disconnect ([release] と競わないよう、同じメインスレッドで)
                         mainHandler.post { startScan() }
                     }
